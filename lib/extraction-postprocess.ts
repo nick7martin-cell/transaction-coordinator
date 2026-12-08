@@ -1,6 +1,25 @@
 import { AGENTS, findAgentIdByName, teamSteadyEmailFor } from "@/lib/agents";
 import { applyCounterofferConcessionOverride } from "@/lib/counteroffer-concessions";
-import type { ExtractedData } from "@/lib/types";
+import type { ExtractedData, Transaction } from "@/lib/types";
+
+/** Persisted in extracted_data when coordinator clicks Mark as Reviewed. */
+export const REVIEW_DISMISSED_JSON_KEY = "_reviewDismissed";
+
+export function isExtractionReviewDismissed(
+  extracted: unknown
+): boolean {
+  return (
+    (extracted as Record<string, unknown> | null)?.[REVIEW_DISMISSED_JSON_KEY] ===
+    true
+  );
+}
+
+export function withReviewDismissed(
+  extracted: Record<string, unknown>,
+  dismissed: boolean
+): Record<string, unknown> {
+  return { ...extracted, [REVIEW_DISMISSED_JSON_KEY]: dismissed };
+}
 
 function enrichTeamSteadyAgentContacts(d: ExtractedData): ExtractedData {
   let buyerAgentEmail = d.buyerAgentEmail;
@@ -72,8 +91,16 @@ function isIgnorableReviewError(err: string, d: ExtractedData): boolean {
   return false;
 }
 
+export interface ExtractionReviewContext {
+  reviewDismissed?: boolean;
+}
+
 /** Whether extraction still needs coordinator review after stripping noise. */
-export function extractionNeedsReview(d: ExtractedData): boolean {
+export function extractionNeedsReview(
+  d: ExtractedData,
+  context?: ExtractionReviewContext
+): boolean {
+  if (context?.reviewDismissed) return false;
   const errors = filterReviewNoiseErrors(d);
   const hasCritical =
     !d.propertyAddress?.trim() ||
@@ -84,6 +111,13 @@ export function extractionNeedsReview(d: ExtractedData): boolean {
     return false;
   }
   return errors.length > 0 || d.confidence < 0.85 || hasCritical;
+}
+
+/** List/detail review state — honors Mark as Reviewed (DB flag + JSON dismiss). */
+export function transactionNeedsReview(transaction: Transaction): boolean {
+  if (isExtractionReviewDismissed(transaction.extracted_data)) return false;
+  if (transaction.flagged_for_review === false) return false;
+  return extractionNeedsReview(transaction.extracted_data);
 }
 
 function isTeamSteadyAgentContactError(err: string, d: ExtractedData): boolean {
@@ -118,17 +152,24 @@ function isTeamSteadyAgentContactError(err: string, d: ExtractedData): boolean {
   return false;
 }
 
-function refreshReviewFlag(d: ExtractedData): ExtractedData {
+function refreshReviewFlag(
+  d: ExtractedData,
+  context?: ExtractionReviewContext
+): ExtractedData {
   const errors = filterReviewNoiseErrors(d);
-  const flaggedForReview = extractionNeedsReview({ ...d, errors });
+  const flaggedForReview = extractionNeedsReview({ ...d, errors }, context);
 
   if (errors === d.errors && flaggedForReview === d.flaggedForReview) return d;
   return { ...d, errors, flaggedForReview };
 }
 
 /** Normalize extraction after Claude or when loading from the database. */
-export function applyExtractionPostProcess(d: ExtractedData): ExtractedData {
+export function applyExtractionPostProcess(
+  d: ExtractedData,
+  context?: ExtractionReviewContext
+): ExtractedData {
   return refreshReviewFlag(
-    enrichTeamSteadyAgentContacts(applyCounterofferConcessionOverride(d))
+    enrichTeamSteadyAgentContacts(applyCounterofferConcessionOverride(d)),
+    context
   );
 }

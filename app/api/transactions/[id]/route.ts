@@ -5,6 +5,7 @@ import {
   applyWorksheetDefaults,
   worksheetConcessionsOverwrite,
 } from "@/lib/worksheet-defaults";
+import { withReviewDismissed } from "@/lib/extraction-postprocess";
 import {
   applyAutoCloseForId,
   isMissingStatusColumnError,
@@ -179,7 +180,10 @@ export async function PATCH(
   let extractedBase = (existing.extracted_data ?? {}) as Record<string, unknown>;
 
   if (hasFlagged) {
-    updates.flagged_for_review = Boolean(body.flagged_for_review);
+    const flagged = Boolean(body.flagged_for_review);
+    updates.flagged_for_review = flagged;
+    extractedBase = withReviewDismissed(extractedBase, !flagged);
+    extractedBase = { ...extractedBase, flaggedForReview: flagged };
   }
 
   if (hasAcceptance) {
@@ -248,6 +252,7 @@ export async function PATCH(
   }
 
   if (
+    hasFlagged ||
     hasAcceptance ||
     hasClosing ||
     hasPurchasePrice ||

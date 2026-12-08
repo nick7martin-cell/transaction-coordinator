@@ -24,7 +24,7 @@ import {
   resolveTeamSteadySide,
 } from "@/lib/transaction-seed";
 import { getInspectionProgress } from "@/lib/inspection-progress";
-import { extractionNeedsReview } from "@/lib/extraction-postprocess";
+import { transactionNeedsReview } from "@/lib/extraction-postprocess";
 import { resolveDisplayStatus } from "@/lib/transaction-lifecycle";
 import { getTransactionStatus } from "@/lib/transaction-status";
 import {
@@ -1299,7 +1299,7 @@ export function ExtractionDetail({
         : days == null
           ? "Closing date TBD"
           : "days to close";
-  const needsReview = extractionNeedsReview(data);
+  const needsReview = transactionNeedsReview(transaction);
 
   // ── Render ─────────────────────────────────────────────────────────────────
 

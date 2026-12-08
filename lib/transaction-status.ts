@@ -5,9 +5,8 @@ import {
   isStaleAutoClosed,
   resolveStatus,
 } from "@/lib/transaction-lifecycle";
-import { extractionNeedsReview } from "@/lib/extraction-postprocess";
+import { transactionNeedsReview } from "@/lib/extraction-postprocess";
 import type { Transaction } from "@/lib/types";
-import { coerceExtractedData } from "@/lib/types";
 
 export type TransactionStatus =
   | "active"
@@ -28,7 +27,7 @@ export function getTransactionStatus(
   ) {
     return "closed";
   }
-  if (extractionNeedsReview(coerceExtractedData(transaction.extracted_data))) {
+  if (transactionNeedsReview(transaction)) {
     return "needs_review";
   }
 
@@ -69,8 +68,7 @@ export function matchesFilter(
       return isEffectiveActive(transaction);
     case "needs_review":
       return (
-        isEffectiveActive(transaction) &&
-        extractionNeedsReview(coerceExtractedData(transaction.extracted_data))
+        isEffectiveActive(transaction) && transactionNeedsReview(transaction)
       );
     case "closed":
       return isEffectiveClosed(transaction);

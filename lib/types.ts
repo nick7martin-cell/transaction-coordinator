@@ -355,5 +355,9 @@ export function coerceExtractedDataBase(
 export function coerceExtractedData(
   raw: Partial<ExtractedData> | Record<string, unknown>
 ): ExtractedData {
-  return applyExtractionPostProcess(coerceExtractedDataBase(raw));
+  const r = raw as Record<string, unknown>;
+  const reviewDismissed = r._reviewDismissed === true;
+  return applyExtractionPostProcess(coerceExtractedDataBase(raw), {
+    reviewDismissed,
+  });
 }
