@@ -113,11 +113,44 @@ export function extractionNeedsReview(
   return errors.length > 0 || d.confidence < 0.85 || hasCritical;
 }
 
+/** Coordinator dismissed review (Mark as Reviewed). */
+export function isReviewDismissedForTransaction(
+  transaction: Transaction
+): boolean {
+  if (isExtractionReviewDismissed(transaction.extracted_data)) return true;
+  if (transaction.flagged_for_review === false) return true;
+  return false;
+}
+
+function extractedDataForReviewCheck(transaction: Transaction): ExtractedData {
+  const raw = (transaction.extracted_data ?? {}) as unknown as Record<
+    string,
+    unknown
+  >;
+  const errors = Array.isArray(raw.errors) ? raw.errors.map(String) : [];
+  const confidence =
+    typeof transaction.confidence === "number"
+      ? transaction.confidence
+      : typeof raw.confidence === "number"
+        ? Math.min(1, Math.max(0, raw.confidence))
+        : 0;
+
+  return {
+    ...(raw as unknown as ExtractedData),
+    errors,
+    confidence,
+    propertyAddress:
+      typeof raw.propertyAddress === "string" ? raw.propertyAddress : null,
+    purchasePrice:
+      typeof raw.purchasePrice === "number" ? raw.purchasePrice : null,
+  };
+}
+
 /** List/detail review state — honors Mark as Reviewed (DB flag + JSON dismiss). */
 export function transactionNeedsReview(transaction: Transaction): boolean {
-  if (isExtractionReviewDismissed(transaction.extracted_data)) return false;
-  if (transaction.flagged_for_review === false) return false;
-  return extractionNeedsReview(transaction.extracted_data);
+  if (isReviewDismissedForTransaction(transaction)) return false;
+  if (transaction.flagged_for_review !== true) return false;
+  return extractionNeedsReview(extractedDataForReviewCheck(transaction));
 }
 
 function isTeamSteadyAgentContactError(err: string, d: ExtractedData): boolean {

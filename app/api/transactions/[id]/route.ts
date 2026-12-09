@@ -8,11 +8,13 @@ import {
 import { withReviewDismissed } from "@/lib/extraction-postprocess";
 import {
   applyAutoCloseForId,
+  isMissingFlaggedColumnError,
   isMissingStatusColumnError,
   isPersistedStatus,
   isStatusManual,
   normalizeTransactionRow,
   resolveStatus,
+  stripFlaggedColumnFromUpdates,
   stripStatusColumnsFromUpdates,
   withLifecycleInExtracted,
 } from "@/lib/transaction-lifecycle";
@@ -273,6 +275,15 @@ export async function PATCH(
     ({ data, error } = await supabase
       .from("extractions")
       .update(stripStatusColumnsFromUpdates(updates))
+      .eq("id", id)
+      .select()
+      .single());
+  }
+
+  if (isMissingFlaggedColumnError(error) && hasFlagged) {
+    ({ data, error } = await supabase
+      .from("extractions")
+      .update(stripFlaggedColumnFromUpdates(updates))
       .eq("id", id)
       .select()
       .single());

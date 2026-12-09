@@ -24,7 +24,10 @@ import {
   resolveTeamSteadySide,
 } from "@/lib/transaction-seed";
 import { getInspectionProgress } from "@/lib/inspection-progress";
-import { transactionNeedsReview } from "@/lib/extraction-postprocess";
+import {
+  transactionNeedsReview,
+  withReviewDismissed,
+} from "@/lib/extraction-postprocess";
 import { resolveDisplayStatus } from "@/lib/transaction-lifecycle";
 import { getTransactionStatus } from "@/lib/transaction-status";
 import {
@@ -798,6 +801,7 @@ export function ExtractionDetail({
     message: string;
   } | null>(null);
   const [markingReviewed, setMarkingReviewed] = useState(false);
+  const [reviewDismissError, setReviewDismissError] = useState<string | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [savingAcceptanceDate, setSavingAcceptanceDate] = useState(false);
@@ -1170,8 +1174,25 @@ export function ExtractionDetail({
     persistParties(partiesRef.current.filter((p) => p.id !== id));
   }
 
+  function transactionWithReviewDismissed(t: Transaction): Transaction {
+    const raw = {
+      ...(t.extracted_data as unknown as Record<string, unknown>),
+    };
+    return {
+      ...t,
+      flagged_for_review: false,
+      extracted_data: {
+        ...withReviewDismissed(raw, true),
+        flaggedForReview: false,
+      } as Transaction["extracted_data"],
+    };
+  }
+
   async function handleMarkReviewed() {
     setMarkingReviewed(true);
+    setReviewDismissError(null);
+    const optimistic = transactionWithReviewDismissed(transaction);
+    onTransactionChange?.(optimistic);
     try {
       const res = await fetch(`/api/transactions/${transaction.id}`, {
         method: "PATCH",
@@ -1181,7 +1202,19 @@ export function ExtractionDetail({
       const d = await res.json();
       if (res.ok && d.transaction) {
         onTransactionChange?.(d.transaction);
+        localStorage.setItem(dismissKey, "true");
+        setBannerDismissed(true);
+        return;
       }
+      onTransactionChange?.(transaction);
+      setReviewDismissError(
+        typeof d?.error === "string"
+          ? d.error
+          : "Could not save — try again or refresh the page."
+      );
+    } catch {
+      onTransactionChange?.(transaction);
+      setReviewDismissError("Could not save — check your connection and try again.");
     } finally {
       setMarkingReviewed(false);
     }
@@ -1606,15 +1639,20 @@ export function ExtractionDetail({
                 {(transaction.confidence * 100).toFixed(0)}% extraction confidence
               </p>
               {needsReview && (
-                <button
-                  type="button"
-                  disabled={markingReviewed}
-                  onClick={handleMarkReviewed}
-                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-brand px-4 h-10 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-50"
-                >
-                  {markingReviewed && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Mark as Reviewed
-                </button>
+                <div className="mt-4 space-y-2">
+                  <button
+                    type="button"
+                    disabled={markingReviewed}
+                    onClick={() => void handleMarkReviewed()}
+                    className="inline-flex items-center gap-2 rounded-xl bg-brand px-4 h-10 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-50"
+                  >
+                    {markingReviewed && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Mark as Reviewed
+                  </button>
+                  {reviewDismissError && (
+                    <p className="text-sm text-danger-ink">{reviewDismissError}</p>
+                  )}
+                </div>
               )}
             </div>
             <button

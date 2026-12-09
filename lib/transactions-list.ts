@@ -60,7 +60,9 @@ export const EXTRACTION_LIST_SELECT = `
   propertyAddress:extracted_data->propertyAddress,
   purchasePrice:extracted_data->purchasePrice,
   closingDate:extracted_data->closingDate,
-  lifecycle:extracted_data->_lifecycle
+  lifecycle:extracted_data->_lifecycle,
+  reviewDismissed:extracted_data->_reviewDismissed,
+  extractionErrors:extracted_data->errors
 `.replace(/\s+/g, " ");
 
 export type ExtractionListRow = {
@@ -76,6 +78,8 @@ export type ExtractionListRow = {
   purchasePrice: unknown;
   closingDate: unknown;
   lifecycle: unknown;
+  reviewDismissed: unknown;
+  extractionErrors: unknown;
 };
 
 export function extractionListRowToTransaction(
@@ -91,6 +95,12 @@ export function extractionListRowToTransaction(
   };
   if (row.lifecycle && typeof row.lifecycle === "object") {
     extracted_data._lifecycle = row.lifecycle;
+  }
+  if (row.reviewDismissed === true) {
+    extracted_data._reviewDismissed = true;
+  }
+  if (Array.isArray(row.extractionErrors)) {
+    extracted_data.errors = row.extractionErrors;
   }
 
   return normalizeTransactionRow({

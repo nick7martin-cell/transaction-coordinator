@@ -73,6 +73,24 @@ export function stripStatusColumnsFromUpdates(
   return rest;
 }
 
+export function isMissingFlaggedColumnError(
+  error: { code?: string; message?: string } | null
+): boolean {
+  return (
+    error?.code === "PGRST204" &&
+    typeof error.message === "string" &&
+    error.message.includes("'flagged_for_review'")
+  );
+}
+
+export function stripFlaggedColumnFromUpdates(
+  updates: Record<string, unknown>
+): Record<string, unknown> {
+  const { flagged_for_review: _f, ...rest } = updates;
+  void _f;
+  return rest;
+}
+
 export function resolveStatus(
   transaction: Transaction
 ): PersistedTransactionStatus {
