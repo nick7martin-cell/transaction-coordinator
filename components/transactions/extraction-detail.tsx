@@ -25,8 +25,10 @@ import {
 } from "@/lib/transaction-seed";
 import { getInspectionProgress } from "@/lib/inspection-progress";
 import {
+  applyReviewDismissToTransaction,
+  filterReviewNoiseErrors,
+  isReviewDismissedForTransaction,
   transactionNeedsReview,
-  withReviewDismissed,
 } from "@/lib/extraction-postprocess";
 import { resolveDisplayStatus } from "@/lib/transaction-lifecycle";
 import { getTransactionStatus } from "@/lib/transaction-status";
@@ -731,47 +733,25 @@ export function ExtractionDetail({
   onTransactionChange?: (t: Transaction) => void;
 }) {
   const router = useRouter();
-  const data = coerceExtractedData(transaction.extracted_data);
-  const days = daysUntilClosing(data.closingDate);
-  const status = getTransactionStatus(transaction);
-  const seed = data.propertyAddress || transaction.id;
-  const dualAgency = detectDualAgency(data);
-
-  const inspectionEndDate =
-    data.inspectionContingencyExpirationDate ??
-    (data.acceptanceDate && data.inspectionPeriodDays
-      ? addDaysToDate(data.acceptanceDate, data.inspectionPeriodDays)
-      : null);
-
-  const inspection = getInspectionProgress(
-    data.acceptanceDate,
-    data.inspectionPeriodDays,
-    inspectionEndDate
-  );
-
-  const inspectionLabel = (() => {
-    const parts: string[] = [];
-    if (data.inspectionPeriodDays != null) parts.push(`${data.inspectionPeriodDays} days`);
-    if (inspectionEndDate) parts.push(`expires ${formatDate(inspectionEndDate)}`);
-    return parts.length ? parts.join(" · ") : null;
-  })();
 
   // ── State ──────────────────────────────────────────────────────────────────
 
+  const reviewAckKey = `handled-review-ack-${transaction.id}`;
+  const [reviewAcknowledged, setReviewAcknowledged] = useState(() => {
+    if (typeof window !== "undefined" && localStorage.getItem(reviewAckKey) === "true") {
+      return true;
+    }
+    return isReviewDismissedForTransaction(transaction);
+  });
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const dismissKey = `handled-banner-dismissed-${transaction.id}`;
-  useEffect(() => {
-    if (localStorage.getItem(dismissKey) === "true") setBannerDismissed(true);
-  }, [dismissKey]);
 
   const [note, setNote] = useState("");
   const noteKey = `handled-note-${transaction.id}`;
-  useEffect(() => {
-    const saved = localStorage.getItem(noteKey);
-    if (saved) setNote(saved);
-  }, [noteKey]);
 
-  const [mlsValue, setMlsValue] = useState(data.mlsNumber ?? "");
+  const [mlsValue, setMlsValue] = useState(
+    () => coerceExtractedData(transaction.extracted_data).mlsNumber ?? ""
+  );
   const [meta, setMeta] = useState<TransactionMeta | null>(null);
   const [parties, setParties] = useState<TransactionParty[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -811,6 +791,51 @@ export function ExtractionDetail({
   const paInputRef = useRef<HTMLInputElement>(null);
   const supplementalInputRef = useRef<HTMLInputElement>(null);
   const seededRef = useRef(false);
+
+  useEffect(() => {
+    if (localStorage.getItem(dismissKey) === "true") setBannerDismissed(true);
+  }, [dismissKey]);
+
+  useEffect(() => {
+    const acked =
+      localStorage.getItem(reviewAckKey) === "true" ||
+      isReviewDismissedForTransaction(transaction);
+    setReviewAcknowledged(acked);
+  }, [transaction, reviewAckKey]);
+
+  useEffect(() => {
+    const saved = localStorage.getItem(noteKey);
+    if (saved) setNote(saved);
+  }, [noteKey]);
+
+  const displayTransaction = reviewAcknowledged
+    ? applyReviewDismissToTransaction(transaction)
+    : transaction;
+  const data = coerceExtractedData(displayTransaction.extracted_data);
+  const bannerErrors = useMemo(() => filterReviewNoiseErrors(data), [data]);
+  const days = daysUntilClosing(data.closingDate);
+  const status = getTransactionStatus(displayTransaction);
+  const seed = data.propertyAddress || transaction.id;
+  const dualAgency = detectDualAgency(data);
+
+  const inspectionEndDate =
+    data.inspectionContingencyExpirationDate ??
+    (data.acceptanceDate && data.inspectionPeriodDays
+      ? addDaysToDate(data.acceptanceDate, data.inspectionPeriodDays)
+      : null);
+
+  const inspection = getInspectionProgress(
+    data.acceptanceDate,
+    data.inspectionPeriodDays,
+    inspectionEndDate
+  );
+
+  const inspectionLabel = (() => {
+    const parts: string[] = [];
+    if (data.inspectionPeriodDays != null) parts.push(`${data.inspectionPeriodDays} days`);
+    if (inspectionEndDate) parts.push(`expires ${formatDate(inspectionEndDate)}`);
+    return parts.length ? parts.join(" · ") : null;
+  })();
 
   // Always-current snapshot of the roster so mutation handlers never read a
   // stale render closure (which previously dropped rapid successive edits).
@@ -1174,24 +1199,12 @@ export function ExtractionDetail({
     persistParties(partiesRef.current.filter((p) => p.id !== id));
   }
 
-  function transactionWithReviewDismissed(t: Transaction): Transaction {
-    const raw = {
-      ...(t.extracted_data as unknown as Record<string, unknown>),
-    };
-    return {
-      ...t,
-      flagged_for_review: false,
-      extracted_data: {
-        ...withReviewDismissed(raw, true),
-        flaggedForReview: false,
-      } as Transaction["extracted_data"],
-    };
-  }
-
   async function handleMarkReviewed() {
     setMarkingReviewed(true);
     setReviewDismissError(null);
-    const optimistic = transactionWithReviewDismissed(transaction);
+    setReviewAcknowledged(true);
+    localStorage.setItem(reviewAckKey, "true");
+    const optimistic = applyReviewDismissToTransaction(transaction);
     onTransactionChange?.(optimistic);
     try {
       const res = await fetch(`/api/transactions/${transaction.id}`, {
@@ -1201,18 +1214,24 @@ export function ExtractionDetail({
       });
       const d = await res.json();
       if (res.ok && d.transaction) {
-        onTransactionChange?.(d.transaction);
+        const saved = applyReviewDismissToTransaction(d.transaction as Transaction);
+        onTransactionChange?.(saved);
+        localStorage.setItem(reviewAckKey, "true");
         localStorage.setItem(dismissKey, "true");
         setBannerDismissed(true);
         return;
       }
+      localStorage.removeItem(reviewAckKey);
+      setReviewAcknowledged(isReviewDismissedForTransaction(transaction));
       onTransactionChange?.(transaction);
       setReviewDismissError(
         typeof d?.error === "string"
           ? d.error
-          : "Could not save — try again or refresh the page."
+          : `Could not save (${res.status}) — try again or refresh the page.`
       );
     } catch {
+      localStorage.removeItem(reviewAckKey);
+      setReviewAcknowledged(isReviewDismissedForTransaction(transaction));
       onTransactionChange?.(transaction);
       setReviewDismissError("Could not save — check your connection and try again.");
     } finally {
@@ -1332,7 +1351,8 @@ export function ExtractionDetail({
         : days == null
           ? "Closing date TBD"
           : "days to close";
-  const needsReview = transactionNeedsReview(transaction);
+  const needsReview =
+    !reviewAcknowledged && transactionNeedsReview(displayTransaction);
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -1594,7 +1614,7 @@ export function ExtractionDetail({
       </div>
 
       {/* ─── Extraction notes banner ─── */}
-      {(data.errors.length > 0 || dualAgency) && !bannerDismissed && (
+      {(bannerErrors.length > 0 || dualAgency) && !bannerDismissed && (
         <div
           className={cn(
             "rounded-[20px] px-5 py-4 shadow-card",
@@ -1611,7 +1631,9 @@ export function ExtractionDetail({
                   needsReview || dualAgency ? "text-warn-ink" : "text-ink"
                 )}
               >
-                Extraction notes — review recommended
+                {needsReview || dualAgency
+                  ? "Extraction notes — review recommended"
+                  : "Extraction notes"}
               </p>
               <ul
                 className={cn(
@@ -1626,7 +1648,7 @@ export function ExtractionDetail({
                     on file before proceeding.
                   </li>
                 )}
-                {data.errors.map((err, i) => (
+                {bannerErrors.map((err, i) => (
                   <li key={i}>{err}</li>
                 ))}
               </ul>
@@ -1636,7 +1658,7 @@ export function ExtractionDetail({
                   needsReview || dualAgency ? "text-warn-ink/80" : "text-ink-mute"
                 )}
               >
-                {(transaction.confidence * 100).toFixed(0)}% extraction confidence
+                {(displayTransaction.confidence * 100).toFixed(0)}% extraction confidence
               </p>
               {needsReview && (
                 <div className="mt-4 space-y-2">

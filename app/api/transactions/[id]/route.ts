@@ -5,7 +5,10 @@ import {
   applyWorksheetDefaults,
   worksheetConcessionsOverwrite,
 } from "@/lib/worksheet-defaults";
-import { withReviewDismissed } from "@/lib/extraction-postprocess";
+import {
+  applyReviewDismissToTransaction,
+  withReviewDismissed,
+} from "@/lib/extraction-postprocess";
 import {
   applyAutoCloseForId,
   isMissingFlaggedColumnError,
@@ -306,7 +309,12 @@ export async function PATCH(
     await syncWorksheetConcessionsFromExtracted(id, extracted);
   }
 
-  return Response.json({ transaction: normalizeTransactionRow(data) });
+  let transaction = normalizeTransactionRow(data) as Transaction;
+  if (hasFlagged && body.flagged_for_review === false) {
+    transaction = applyReviewDismissToTransaction(transaction);
+  }
+
+  return Response.json({ transaction });
 }
 
 export async function DELETE(

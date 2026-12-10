@@ -1,5 +1,6 @@
 import { daysUntilClosing } from "@/lib/format";
 import { supabase } from "@/lib/supabase";
+import { isExtractionReviewDismissed } from "@/lib/extraction-postprocess";
 import type { PersistedTransactionStatus, Transaction } from "@/lib/types";
 
 const LIFECYCLE_JSON_KEY = "_lifecycle";
@@ -45,13 +46,19 @@ export function preserveLifecycleInExtracted(
 /** Merge DB columns + JSONB fallback into a consistent Transaction shape. */
 export function normalizeTransactionRow(row: Record<string, unknown>): Transaction {
   const t = row as unknown as Transaction;
-  const fromJson = lifecycleFromExtracted(t.extracted_data);
-  if (!fromJson) return t;
-  return {
-    ...t,
-    status: t.status ?? fromJson.status,
-    status_manual: t.status_manual ?? fromJson.status_manual,
-  };
+  const withLifecycle = (() => {
+    const fromJson = lifecycleFromExtracted(t.extracted_data);
+    if (!fromJson) return t;
+    return {
+      ...t,
+      status: t.status ?? fromJson.status,
+      status_manual: t.status_manual ?? fromJson.status_manual,
+    };
+  })();
+  if (isExtractionReviewDismissed(withLifecycle.extracted_data)) {
+    return { ...withLifecycle, flagged_for_review: false };
+  }
+  return withLifecycle;
 }
 
 export function isMissingStatusColumnError(

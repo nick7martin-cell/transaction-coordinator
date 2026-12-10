@@ -1,6 +1,7 @@
 import { teamSteadyAgentNameFromCommission, type CommissionResult } from "@/lib/commission";
 import { publicPropertyPhotoUrl } from "@/lib/property-photo-storage";
 import { supabase } from "@/lib/supabase";
+import { applyReviewDismissToTransaction } from "@/lib/extraction-postprocess";
 import { normalizeTransactionRow } from "@/lib/transaction-lifecycle";
 import { coerceExtractedData, type Transaction } from "@/lib/types";
 
@@ -103,7 +104,7 @@ export function extractionListRowToTransaction(
     extracted_data.errors = row.extractionErrors;
   }
 
-  return normalizeTransactionRow({
+  const txn = normalizeTransactionRow({
     id: row.id,
     document_type: row.document_type,
     file_name: row.file_name,
@@ -116,6 +117,11 @@ export function extractionListRowToTransaction(
     propertyPhotoUrl: opts.propertyPhotoUrl ?? null,
     teamSteadyAgentName: opts.teamSteadyAgentName ?? null,
   } as unknown as Record<string, unknown>);
+
+  if (row.reviewDismissed === true || row.flagged_for_review === false) {
+    return applyReviewDismissToTransaction(txn);
+  }
+  return txn;
 }
 
 export function agentNameFromMetaCommission(commission: unknown): string | null {

@@ -21,6 +21,21 @@ export function withReviewDismissed(
   return { ...extracted, [REVIEW_DISMISSED_JSON_KEY]: dismissed };
 }
 
+/** Apply coordinator Mark as Reviewed to an in-memory transaction (UI + API responses). */
+export function applyReviewDismissToTransaction(t: Transaction): Transaction {
+  const raw = {
+    ...(t.extracted_data as unknown as Record<string, unknown>),
+  };
+  return {
+    ...t,
+    flagged_for_review: false,
+    extracted_data: {
+      ...withReviewDismissed(raw, true),
+      flaggedForReview: false,
+    } as ExtractedData,
+  };
+}
+
 function enrichTeamSteadyAgentContacts(d: ExtractedData): ExtractedData {
   let buyerAgentEmail = d.buyerAgentEmail;
   let listingAgentEmail = d.listingAgentEmail;
