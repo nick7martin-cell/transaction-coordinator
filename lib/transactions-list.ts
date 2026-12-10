@@ -118,7 +118,10 @@ export function extractionListRowToTransaction(
     teamSteadyAgentName: opts.teamSteadyAgentName ?? null,
   } as unknown as Record<string, unknown>);
 
-  if (row.reviewDismissed === true || row.flagged_for_review === false) {
+  if (row.flagged_for_review === false) {
+    return { ...txn, flagged_for_review: false };
+  }
+  if (row.reviewDismissed === true) {
     return applyReviewDismissToTransaction(txn);
   }
   return txn;

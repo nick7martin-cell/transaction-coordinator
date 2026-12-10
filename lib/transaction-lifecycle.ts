@@ -55,7 +55,10 @@ export function normalizeTransactionRow(row: Record<string, unknown>): Transacti
       status_manual: t.status_manual ?? fromJson.status_manual,
     };
   })();
-  if (isExtractionReviewDismissed(withLifecycle.extracted_data)) {
+  if (
+    withLifecycle.flagged_for_review === false ||
+    isExtractionReviewDismissed(withLifecycle.extracted_data)
+  ) {
     return { ...withLifecycle, flagged_for_review: false };
   }
   return withLifecycle;

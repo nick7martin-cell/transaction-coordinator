@@ -9,6 +9,8 @@ import {
 } from "@/lib/transactions-list";
 import type { Transaction } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const [{ data, error }, metaResult] = await Promise.all([
     supabase

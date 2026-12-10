@@ -5,7 +5,6 @@ import {
   isStaleAutoClosed,
   resolveStatus,
 } from "@/lib/transaction-lifecycle";
-import { transactionNeedsReview } from "@/lib/extraction-postprocess";
 import type { Transaction } from "@/lib/types";
 
 export type TransactionStatus =
@@ -27,9 +26,7 @@ export function getTransactionStatus(
   ) {
     return "closed";
   }
-  if (transactionNeedsReview(transaction)) {
-    return "needs_review";
-  }
+  if (transaction.flagged_for_review) return "needs_review";
 
   const days = daysUntilClosing(transaction.extracted_data.closingDate);
   if (days != null && days <= 10 && days >= 0) return "closing_soon";
@@ -67,9 +64,7 @@ export function matchesFilter(
     case "all":
       return isEffectiveActive(transaction);
     case "needs_review":
-      return (
-        isEffectiveActive(transaction) && transactionNeedsReview(transaction)
-      );
+      return isEffectiveActive(transaction) && transaction.flagged_for_review;
     case "closed":
       return isEffectiveClosed(transaction);
     case "cancelled":

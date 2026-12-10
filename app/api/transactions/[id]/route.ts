@@ -28,6 +28,8 @@ import {
 import type { Transaction } from "@/lib/types";
 import { coerceExtractedData } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 function parsePurchasePrice(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value) && value > 0) {
     return value;

@@ -28,7 +28,6 @@ import {
   applyReviewDismissToTransaction,
   filterReviewNoiseErrors,
   isReviewDismissedForTransaction,
-  transactionNeedsReview,
 } from "@/lib/extraction-postprocess";
 import { resolveDisplayStatus } from "@/lib/transaction-lifecycle";
 import { getTransactionStatus } from "@/lib/transaction-status";
@@ -808,13 +807,13 @@ export function ExtractionDetail({
     if (saved) setNote(saved);
   }, [noteKey]);
 
-  const displayTransaction = reviewAcknowledged
-    ? applyReviewDismissToTransaction(transaction)
+  const txnForUi: Transaction = reviewAcknowledged
+    ? { ...transaction, flagged_for_review: false }
     : transaction;
-  const data = coerceExtractedData(displayTransaction.extracted_data);
+  const data = coerceExtractedData(txnForUi.extracted_data);
   const bannerErrors = useMemo(() => filterReviewNoiseErrors(data), [data]);
   const days = daysUntilClosing(data.closingDate);
-  const status = getTransactionStatus(displayTransaction);
+  const status = getTransactionStatus(txnForUi);
   const seed = data.propertyAddress || transaction.id;
   const dualAgency = detectDualAgency(data);
 
@@ -1204,34 +1203,44 @@ export function ExtractionDetail({
     setReviewDismissError(null);
     setReviewAcknowledged(true);
     localStorage.setItem(reviewAckKey, "true");
-    const optimistic = applyReviewDismissToTransaction(transaction);
-    onTransactionChange?.(optimistic);
+    onTransactionChange?.({ ...transaction, flagged_for_review: false });
     try {
       const res = await fetch(`/api/transactions/${transaction.id}`, {
         method: "PATCH",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ flagged_for_review: false }),
       });
-      const d = await res.json();
+      let d: { transaction?: Transaction; error?: string } = {};
+      try {
+        d = await res.json();
+      } catch {
+        d = {};
+      }
       if (res.ok && d.transaction) {
-        const saved = applyReviewDismissToTransaction(d.transaction as Transaction);
-        onTransactionChange?.(saved);
-        localStorage.setItem(reviewAckKey, "true");
+        onTransactionChange?.({
+          ...(applyReviewDismissToTransaction(d.transaction) as Transaction),
+          flagged_for_review: false,
+        });
         localStorage.setItem(dismissKey, "true");
         setBannerDismissed(true);
         return;
       }
       localStorage.removeItem(reviewAckKey);
-      setReviewAcknowledged(isReviewDismissedForTransaction(transaction));
+      setReviewAcknowledged(false);
       onTransactionChange?.(transaction);
-      setReviewDismissError(
-        typeof d?.error === "string"
-          ? d.error
-          : `Could not save (${res.status}) — try again or refresh the page.`
-      );
+      if (res.status === 401) {
+        setReviewDismissError("Session expired — refresh and sign in again.");
+      } else {
+        setReviewDismissError(
+          typeof d.error === "string"
+            ? d.error
+            : `Could not save (${res.status}) — try again or refresh the page.`
+        );
+      }
     } catch {
       localStorage.removeItem(reviewAckKey);
-      setReviewAcknowledged(isReviewDismissedForTransaction(transaction));
+      setReviewAcknowledged(false);
       onTransactionChange?.(transaction);
       setReviewDismissError("Could not save — check your connection and try again.");
     } finally {
@@ -1351,8 +1360,7 @@ export function ExtractionDetail({
         : days == null
           ? "Closing date TBD"
           : "days to close";
-  const needsReview =
-    !reviewAcknowledged && transactionNeedsReview(displayTransaction);
+  const needsReview = txnForUi.flagged_for_review;
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -1658,7 +1666,7 @@ export function ExtractionDetail({
                   needsReview || dualAgency ? "text-warn-ink/80" : "text-ink-mute"
                 )}
               >
-                {(displayTransaction.confidence * 100).toFixed(0)}% extraction confidence
+                {(txnForUi.confidence * 100).toFixed(0)}% extraction confidence
               </p>
               {needsReview && (
                 <div className="mt-4 space-y-2">
