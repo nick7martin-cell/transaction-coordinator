@@ -795,12 +795,13 @@ export function ExtractionDetail({
     if (localStorage.getItem(dismissKey) === "true") setBannerDismissed(true);
   }, [dismissKey]);
 
+  const reviewDismissedInRow = isReviewDismissedForTransaction(transaction);
+
   useEffect(() => {
     const acked =
-      localStorage.getItem(reviewAckKey) === "true" ||
-      isReviewDismissedForTransaction(transaction);
+      localStorage.getItem(reviewAckKey) === "true" || reviewDismissedInRow;
     setReviewAcknowledged(acked);
-  }, [transaction, reviewAckKey]);
+  }, [transaction.id, reviewDismissedInRow, reviewAckKey]);
 
   useEffect(() => {
     const saved = localStorage.getItem(noteKey);
@@ -1218,12 +1219,14 @@ export function ExtractionDetail({
         d = {};
       }
       if (res.ok && d.transaction) {
-        onTransactionChange?.({
+        const cleared = {
           ...(applyReviewDismissToTransaction(d.transaction) as Transaction),
           flagged_for_review: false,
-        });
+        };
+        onTransactionChange?.(cleared);
         localStorage.setItem(dismissKey, "true");
         setBannerDismissed(true);
+        router.refresh();
         return;
       }
       localStorage.removeItem(reviewAckKey);

@@ -18,6 +18,7 @@ import {
   SHOWING_REFERRAL_OPTIONS,
   TEAM_REFERRAL_OPTIONS,
   type CommissionResult,
+  netSideGciDollars,
   type ReferralConfig,
   type ReferralType,
   type SideBreakdown,
@@ -88,6 +89,43 @@ function sideGciTotalDollars(
   const pctNum = parseFloat(pct);
   if (isNaN(pctNum) || salePrice <= 0) return 0;
   return (salePrice * pctNum) / 100;
+}
+
+function parseAgentDiscount(
+  enabled: boolean,
+  amountRaw: string
+): number | undefined {
+  if (!enabled) return undefined;
+  const n = parsePositiveAmount(amountRaw);
+  return n ?? undefined;
+}
+
+function agentDiscountValidation(
+  sideLabel: string,
+  grossDollars: number,
+  enabled: boolean,
+  amountRaw: string
+): string | null {
+  if (!enabled) return null;
+  const n = parsePositiveAmount(amountRaw);
+  if (n == null) return `Enter the ${sideLabel} agent discount amount.`;
+  if (grossDollars <= 0) {
+    return `Set ${sideLabel} GCI before applying an agent discount.`;
+  }
+  if (n >= grossDollars) {
+    return `Agent discount must be less than ${sideLabel} side GCI ($${formatMoney(grossDollars)}).`;
+  }
+  return null;
+}
+
+function calcOptionsWithDiscount(
+  agentId: string,
+  derekSplitOverride: boolean,
+  agentDiscountDollars: number | undefined
+) {
+  const base = calcSideOptionsForAgent(agentId, derekSplitOverride);
+  if (agentDiscountDollars == null) return base;
+  return { ...base, agentDiscountDollars };
 }
 
 async function readMetaPatchError(res: Response): Promise<string> {
@@ -198,7 +236,9 @@ function buildCommissionResult(
   sellerPct: string,
   sellerFlat: string,
   referral: ReferralConfig | null,
-  derekSplitOverride: boolean
+  derekSplitOverride: boolean,
+  buyerAgentDiscountDollars: number | undefined,
+  sellerAgentDiscountDollars: number | undefined
 ): CommissionResult {
   const buyerPctNum = parseFloat(buyerPct);
   const sellerPctNum = parseFloat(sellerPct);
@@ -208,6 +248,8 @@ function buildCommissionResult(
     side,
     referral,
     derekSplitOverride: derekSplitOverride || undefined,
+    buyerAgentDiscount: buyerAgentDiscountDollars,
+    sellerAgentDiscount: sellerAgentDiscountDollars,
   };
 
   if (side === "buyer" || side === "dual") {
@@ -217,7 +259,11 @@ function buildCommissionResult(
           buyerFlatNum,
           buyerAgentId,
           salePrice,
-          calcSideOptionsForAgent(buyerAgentId, derekSplitOverride)
+          calcOptionsWithDiscount(
+            buyerAgentId,
+            derekSplitOverride,
+            buyerAgentDiscountDollars
+          )
         ),
         referral
       );
@@ -227,7 +273,11 @@ function buildCommissionResult(
           salePrice,
           buyerPctNum,
           buyerAgentId,
-          calcSideOptionsForAgent(buyerAgentId, derekSplitOverride)
+          calcOptionsWithDiscount(
+            buyerAgentId,
+            derekSplitOverride,
+            buyerAgentDiscountDollars
+          )
         ),
         referral
       );
@@ -240,7 +290,11 @@ function buildCommissionResult(
           sellerFlatNum,
           sellerAgentId,
           salePrice,
-          calcSideOptionsForAgent(sellerAgentId, derekSplitOverride)
+          calcOptionsWithDiscount(
+            sellerAgentId,
+            derekSplitOverride,
+            sellerAgentDiscountDollars
+          )
         ),
         referral
       );
@@ -250,7 +304,11 @@ function buildCommissionResult(
           salePrice,
           sellerPctNum,
           sellerAgentId,
-          calcSideOptionsForAgent(sellerAgentId, derekSplitOverride)
+          calcOptionsWithDiscount(
+            sellerAgentId,
+            derekSplitOverride,
+            sellerAgentDiscountDollars
+          )
         ),
         referral
       );
@@ -313,12 +371,30 @@ function BreakdownTable({ b, label }: { b: SideBreakdown; label: string }) {
     <div className="rounded-xl border border-line overflow-hidden">
       <div className="bg-brand px-4 py-2.5 flex items-center justify-between">
         <span className="text-xs font-semibold text-white uppercase tracking-wider">{label}</span>
-        <span className="text-xs font-semibold text-white">
-          {b.gciInputMode === "flat"
-            ? `Flat fee · $${formatMoney(b.totalCommission)}`
-            : `${b.commissionPct}% · $${formatMoney(b.totalCommission)}`}
+        <span className="text-xs font-semibold text-white text-right max-w-[70%]">
+          {b.agentDiscount != null && b.agentDiscount > 0 && b.grossCommission != null ? (
+            <>
+              {b.gciInputMode === "flat"
+                ? `Flat fee · $${formatMoney(b.grossCommission)}`
+                : `${b.commissionPct}% · $${formatMoney(b.grossCommission)}`}
+              {" "}
+              − ${formatMoney(b.agentDiscount)} discount = $
+              {formatMoney(b.totalCommission)}
+            </>
+          ) : b.gciInputMode === "flat" ? (
+            `Flat fee · $${formatMoney(b.totalCommission)}`
+          ) : (
+            `${b.commissionPct}% · $${formatMoney(b.totalCommission)}`
+          )}
         </span>
       </div>
+
+      {b.agentDiscount != null && b.agentDiscount > 0 && (
+        <div className="bg-canvas border-b border-line px-4 py-2 text-xs text-ink-soft">
+          Agent discount of ${formatMoney(b.agentDiscount)} applied before split
+          calculation.
+        </div>
+      )}
 
       {b.capApplied && (
         <div className="bg-warn/45 border-b border-warn px-4 py-2 flex items-center gap-2">
@@ -412,22 +488,79 @@ function referralCommissionTotal(
   buyerFlat: string,
   sellerMode: GciInputMode,
   sellerPct: string,
-  sellerFlat: string
+  sellerFlat: string,
+  buyerAgentDiscountDollars: number | undefined,
+  sellerAgentDiscountDollars: number | undefined
 ): number {
   let total = 0;
   if (side === "buyer" || side === "dual") {
-    total = Math.max(
-      total,
-      sideGciTotalDollars(salePrice, buyerMode, buyerPct, buyerFlat)
-    );
+    const gross = sideGciTotalDollars(salePrice, buyerMode, buyerPct, buyerFlat);
+    const net =
+      netSideGciDollars(gross, buyerAgentDiscountDollars) ?? gross;
+    total = Math.max(total, net);
   }
   if (side === "seller" || side === "dual") {
-    total = Math.max(
-      total,
-      sideGciTotalDollars(salePrice, sellerMode, sellerPct, sellerFlat)
-    );
+    const gross = sideGciTotalDollars(salePrice, sellerMode, sellerPct, sellerFlat);
+    const net =
+      netSideGciDollars(gross, sellerAgentDiscountDollars) ?? gross;
+    total = Math.max(total, net);
   }
   return total;
+}
+
+function AgentDiscountFields({
+  enabled,
+  onEnabledChange,
+  amount,
+  onAmountChange,
+  grossDollars,
+}: {
+  enabled: boolean;
+  onEnabledChange: (checked: boolean) => void;
+  amount: string;
+  onAmountChange: (value: string) => void;
+  grossDollars: number;
+}) {
+  const net =
+    enabled && parsePositiveAmount(amount) != null
+      ? netSideGciDollars(grossDollars, parsePositiveAmount(amount)!)
+      : null;
+
+  return (
+    <div className="space-y-2 pt-1 border-t border-line/80">
+      <label className="flex items-center gap-2.5 cursor-pointer w-fit">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => onEnabledChange(e.target.checked)}
+          className="h-4 w-4 rounded border-line text-brand focus:ring-brand/15"
+        />
+        <span className="text-sm text-ink-soft">Agent discount</span>
+      </label>
+      {enabled && (
+        <>
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={amount}
+            onChange={(e) => onAmountChange(e.target.value)}
+            placeholder="e.g. 2500"
+            className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand/15"
+          />
+          <p className="text-xs text-ink-mute">
+            Flat dollar amount removed from side GCI before splits (e.g. listing
+            concession on commission).
+          </p>
+          {grossDollars > 0 && net != null && (
+            <p className="text-xs text-good-ink">
+              Net side GCI for splits: ${formatMoney(net)}
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
 }
 
 function GciModeToggle({
@@ -726,6 +859,10 @@ export function CommissionCalculator({
     emptyTeamReferralRow(),
   ]);
   const [derekSplitOverride, setDerekSplitOverride] = useState(false);
+  const [buyerDiscountEnabled, setBuyerDiscountEnabled] = useState(false);
+  const [buyerDiscountAmount, setBuyerDiscountAmount] = useState("");
+  const [sellerDiscountEnabled, setSellerDiscountEnabled] = useState(false);
+  const [sellerDiscountAmount, setSellerDiscountAmount] = useState("");
 
   const [result, setResult] = useState<CommissionResult | null>(null);
   const autofillDone = useRef(false);
@@ -748,25 +885,37 @@ export function CommissionCalculator({
           setBuyerAgentId(c.buyer.agentId);
           if (c.buyer.gciInputMode === "flat") {
             setBuyerGciMode("flat");
-            setBuyerFlatGci(String(c.buyer.totalCommission));
+            setBuyerFlatGci(
+              String(c.buyer.grossCommission ?? c.buyer.totalCommission)
+            );
             setBuyerPct("");
           } else {
             setBuyerGciMode("percent");
             setBuyerPct(String(c.buyer.commissionPct));
             setBuyerFlatGci("");
           }
+          const buyerDisc =
+            c.buyerAgentDiscount ?? c.buyer.agentDiscount ?? 0;
+          setBuyerDiscountEnabled(buyerDisc > 0);
+          setBuyerDiscountAmount(buyerDisc > 0 ? String(buyerDisc) : "");
         }
         if (c.seller) {
           setSellerAgentId(c.seller.agentId);
           if (c.seller.gciInputMode === "flat") {
             setSellerGciMode("flat");
-            setSellerFlatGci(String(c.seller.totalCommission));
+            setSellerFlatGci(
+              String(c.seller.grossCommission ?? c.seller.totalCommission)
+            );
             setSellerPct("");
           } else {
             setSellerGciMode("percent");
             setSellerPct(String(c.seller.commissionPct));
             setSellerFlatGci("");
           }
+          const sellerDisc =
+            c.sellerAgentDiscount ?? c.seller.agentDiscount ?? 0;
+          setSellerDiscountEnabled(sellerDisc > 0);
+          setSellerDiscountAmount(sellerDisc > 0 ? String(sellerDisc) : "");
         }
         if (c.referral) {
           setReferralType(c.referral.type);
@@ -875,7 +1024,9 @@ export function CommissionCalculator({
       "",
       "",
       null,
-      false
+      false,
+      undefined,
+      undefined
     );
 
     if (!commission.buyer && !commission.seller) return;
@@ -953,7 +1104,9 @@ export function CommissionCalculator({
       sellerPct,
       sellerFlatGci,
       referral,
-      nextOverride
+      nextOverride,
+      parseAgentDiscount(buyerDiscountEnabled, buyerDiscountAmount),
+      parseAgentDiscount(sellerDiscountEnabled, sellerDiscountAmount)
     );
     setResult(commission);
     save(commission);
@@ -1014,6 +1167,52 @@ export function CommissionCalculator({
       return;
     }
 
+    const buyerDiscount = parseAgentDiscount(
+      buyerDiscountEnabled,
+      buyerDiscountAmount
+    );
+    const sellerDiscount = parseAgentDiscount(
+      sellerDiscountEnabled,
+      sellerDiscountAmount
+    );
+
+    if (needsBuyer) {
+      const gross = sideGciTotalDollars(
+        salePrice,
+        buyerGciMode,
+        buyerPct,
+        buyerFlatGci
+      );
+      const discErr = agentDiscountValidation(
+        "buyer",
+        gross,
+        buyerDiscountEnabled,
+        buyerDiscountAmount
+      );
+      if (discErr) {
+        setSaveError(discErr);
+        return;
+      }
+    }
+    if (needsSeller) {
+      const gross = sideGciTotalDollars(
+        salePrice,
+        sellerGciMode,
+        sellerPct,
+        sellerFlatGci
+      );
+      const discErr = agentDiscountValidation(
+        "listing",
+        gross,
+        sellerDiscountEnabled,
+        sellerDiscountAmount
+      );
+      if (discErr) {
+        setSaveError(discErr);
+        return;
+      }
+    }
+
     if (referralType === "team") {
       const teamErr = teamReferralValidationError(
         teamReferralRows,
@@ -1025,7 +1224,9 @@ export function CommissionCalculator({
           buyerFlatGci,
           sellerGciMode,
           sellerPct,
-          sellerFlatGci
+          sellerFlatGci,
+          buyerDiscount,
+          sellerDiscount
         )
       );
       if (teamErr) {
@@ -1047,7 +1248,9 @@ export function CommissionCalculator({
       sellerPct,
       sellerFlatGci,
       referral,
-      derekSplitOverride
+      derekSplitOverride,
+      buyerDiscount,
+      sellerDiscount
     );
 
     if (!commission.buyer && !commission.seller) {
@@ -1098,7 +1301,9 @@ export function CommissionCalculator({
           sellerPct,
           sellerFlatGci,
           referral,
-          false
+          false,
+          parseAgentDiscount(buyerDiscountEnabled, buyerDiscountAmount),
+          parseAgentDiscount(sellerDiscountEnabled, sellerDiscountAmount)
         );
         setResult(commission);
         save(commission);
@@ -1218,6 +1423,18 @@ export function CommissionCalculator({
                     </p>
                   </>
                 )}
+                <AgentDiscountFields
+                  enabled={buyerDiscountEnabled}
+                  onEnabledChange={setBuyerDiscountEnabled}
+                  amount={buyerDiscountAmount}
+                  onAmountChange={setBuyerDiscountAmount}
+                  grossDollars={sideGciTotalDollars(
+                    salePrice,
+                    buyerGciMode,
+                    buyerPct,
+                    buyerFlatGci
+                  )}
+                />
               </div>
             </div>
           </div>
@@ -1280,6 +1497,18 @@ export function CommissionCalculator({
                     </p>
                   </>
                 )}
+                <AgentDiscountFields
+                  enabled={sellerDiscountEnabled}
+                  onEnabledChange={setSellerDiscountEnabled}
+                  amount={sellerDiscountAmount}
+                  onAmountChange={setSellerDiscountAmount}
+                  grossDollars={sideGciTotalDollars(
+                    salePrice,
+                    sellerGciMode,
+                    sellerPct,
+                    sellerFlatGci
+                  )}
+                />
               </div>
             </div>
           </div>

@@ -33,6 +33,10 @@ export interface SideBreakdown {
   agentName: string;
   splitTier: string;
   commissionPct: number;
+  /** Side GCI before agent discount (when discount applies). */
+  grossCommission?: number;
+  /** Flat dollar discount taken off gross before splits. */
+  agentDiscount?: number;
   totalCommission: number;
   agentAmount: number;
   mentorName: string | null;
@@ -69,12 +73,42 @@ export interface CommissionResult {
   referral?: ReferralConfig | null;
   /** Temporary 98/2 split for Derek Jopp on this transaction only. */
   derekSplitOverride?: boolean;
+  /** Saved discount inputs (dollars removed from side GCI before splits). */
+  buyerAgentDiscount?: number;
+  sellerAgentDiscount?: number;
 }
 
 export type CalcSideOptions = {
   agentSplitPct?: number;
   splitTierLabel?: string;
+  /** Dollars removed from side GCI before split math. */
+  agentDiscountDollars?: number;
 };
+
+/** Net side GCI after optional agent discount; null if discount eats all commission. */
+export function netSideGciDollars(
+  grossDollars: number,
+  agentDiscountDollars: number | undefined | null
+): number | null {
+  if (grossDollars <= 0) return null;
+  const discount = agentDiscountDollars ?? 0;
+  if (discount <= 0) return grossDollars;
+  if (discount >= grossDollars) return null;
+  return grossDollars - discount;
+}
+
+function withDiscountFields(
+  b: SideBreakdown,
+  grossCents: number,
+  discountCents: number
+): SideBreakdown {
+  if (discountCents <= 0) return b;
+  return {
+    ...b,
+    grossCommission: grossCents / 100,
+    agentDiscount: discountCents / 100,
+  };
+}
 
 export const DEREK_JOPP_AGENT_ID = "derek-jopp";
 
@@ -395,6 +429,15 @@ function calcSideWithTotalCents(
   if (!agent) return null;
   if (totalCents <= 0) return null;
 
+  const grossCents = totalCents;
+  let discountCents = 0;
+  const discountDollars = options?.agentDiscountDollars;
+  if (discountDollars != null && discountDollars > 0) {
+    discountCents = Math.round(discountDollars * 100);
+    if (discountCents >= grossCents) return null;
+    totalCents = grossCents - discountCents;
+  }
+
   const mentor = getMentor(agent);
   const [agentSplitPct] =
     options?.agentSplitPct != null
@@ -430,20 +473,24 @@ function calcSideWithTotalCents(
     const larsCents   = remainingCents - samCents - taylorCents;
 
     return withGciMode(
-      assemble(
-        agent,
-        undefined,
-        commissionPct,
-        totalCents,
-        nickAgentCents,
-        0,
-        0,
-        samCents,
-        taylorCents,
-        larsCents,
-        capApplied,
-        normalTeamCents,
-        splitTierLabel
+      withDiscountFields(
+        assemble(
+          agent,
+          undefined,
+          commissionPct,
+          totalCents,
+          nickAgentCents,
+          0,
+          0,
+          samCents,
+          taylorCents,
+          larsCents,
+          capApplied,
+          normalTeamCents,
+          splitTierLabel
+        ),
+        grossCents,
+        discountCents
       )
     );
   }
@@ -454,20 +501,24 @@ function calcSideWithTotalCents(
   // Edge case: team share < $50 (unlikely on real transactions)
   if (teamCents <= nickCents) {
     return withGciMode(
-      assemble(
-        agent,
-        mentor,
-        commissionPct,
-        totalCents,
-        agentCents,
-        teamCents,
-        0,
-        0,
-        0,
-        0,
-        capApplied,
-        normalTeamCents,
-        splitTierLabel
+      withDiscountFields(
+        assemble(
+          agent,
+          mentor,
+          commissionPct,
+          totalCents,
+          agentCents,
+          teamCents,
+          0,
+          0,
+          0,
+          0,
+          capApplied,
+          normalTeamCents,
+          splitTierLabel
+        ),
+        grossCents,
+        discountCents
       )
     );
   }
@@ -492,20 +543,24 @@ function calcSideWithTotalCents(
   }
 
   return withGciMode(
-    assemble(
-      agent,
-      mentor,
-      commissionPct,
-      totalCents,
-      agentCents,
-      nickCents,
-      mentorCents,
-      samCents,
-      taylorCents,
-      larsCents,
-      capApplied,
-      normalTeamCents,
-      splitTierLabel
+    withDiscountFields(
+      assemble(
+        agent,
+        mentor,
+        commissionPct,
+        totalCents,
+        agentCents,
+        nickCents,
+        mentorCents,
+        samCents,
+        taylorCents,
+        larsCents,
+        capApplied,
+        normalTeamCents,
+        splitTierLabel
+      ),
+      grossCents,
+      discountCents
     )
   );
 }
