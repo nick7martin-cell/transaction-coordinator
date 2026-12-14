@@ -138,18 +138,16 @@ export function concessionsWorksheetFields(
     "sellerPaidBuyerConcessions" | "sellerPaidBuyerConcessionsPct"
   >
 ): Record<string, string> {
+  const { concessionsPct, concessionsDollars } = worksheetConcessionsOverwrite(
+    extracted
+  );
   const out: Record<string, string> = {};
+  if (concessionsPct) out.concessionsPct = concessionsPct;
   if (
-    extracted.sellerPaidBuyerConcessions != null &&
-    extracted.sellerPaidBuyerConcessions > 0
+    concessionsDollars &&
+    concessionsDollars !== WORKSHEET_FIELD_DEFAULTS.concessionsDollars
   ) {
-    out.concessionsDollars = formatMoney(extracted.sellerPaidBuyerConcessions);
-  }
-  if (
-    extracted.sellerPaidBuyerConcessionsPct != null &&
-    extracted.sellerPaidBuyerConcessionsPct > 0
-  ) {
-    out.concessionsPct = String(extracted.sellerPaidBuyerConcessionsPct);
+    out.concessionsDollars = concessionsDollars;
   }
   return out;
 }

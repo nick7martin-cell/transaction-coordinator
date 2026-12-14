@@ -20,6 +20,28 @@ export function normalizeConcessionNumbers(
   return { sellerPaidBuyerConcessions, sellerPaidBuyerConcessionsPct };
 }
 
+/**
+ * PA line 159 is either $ or % — not both. Extraction sometimes fills both when
+ * the PA states a percent; keep the percent and drop the derived dollar amount.
+ */
+export function canonicalizePaConcessionFields(
+  d: Pick<
+    ExtractedData,
+    "sellerPaidBuyerConcessions" | "sellerPaidBuyerConcessionsPct"
+  >
+): Pick<
+  ExtractedData,
+  "sellerPaidBuyerConcessions" | "sellerPaidBuyerConcessionsPct"
+> {
+  const normalized = normalizeConcessionNumbers(d);
+  const hasPct = normalized.sellerPaidBuyerConcessionsPct != null;
+  const hasDollars = normalized.sellerPaidBuyerConcessions != null;
+  if (hasPct && hasDollars) {
+    return { ...normalized, sellerPaidBuyerConcessions: null };
+  }
+  return normalized;
+}
+
 export function concessionsFieldsEqual(
   a: Pick<
     ExtractedData,
@@ -38,11 +60,12 @@ export function concessionsFieldsEqual(
 
 /** When review notes say a counteroffer zeroed line 159 but JSON still has PA dollars. */
 export function applyCounterofferConcessionOverride(d: ExtractedData): ExtractedData {
-  const normalized = normalizeConcessionNumbers(d);
-  let next = normalized.sellerPaidBuyerConcessions === d.sellerPaidBuyerConcessions &&
+  const normalized = canonicalizePaConcessionFields(d);
+  let next =
+    normalized.sellerPaidBuyerConcessions === d.sellerPaidBuyerConcessions &&
     normalized.sellerPaidBuyerConcessionsPct === d.sellerPaidBuyerConcessionsPct
-    ? d
-    : { ...d, ...normalized };
+      ? d
+      : { ...d, ...normalized };
 
   const combined = next.errors.join(" ").toLowerCase();
   const mentionsCounteroffer =

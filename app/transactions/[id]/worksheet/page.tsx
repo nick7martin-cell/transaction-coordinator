@@ -23,6 +23,7 @@ import {
   defaultCommissionCheckboxValues,
   hasPaLine406BuyerBrokerPct,
   concessionsWorksheetFields,
+  normalizeConcessionsWorksheetFields,
   WORKSHEET_FIELD_DEFAULTS,
   type CommissionCheckboxKey,
 } from "@/lib/worksheet-defaults";
@@ -208,7 +209,10 @@ export default function WorksheetPage() {
   }
 
   const data = coerceExtractedData(transaction.extracted_data);
-  const ws = { ...(meta?.worksheet ?? {}), ...worksheetOverrides };
+  const ws = normalizeConcessionsWorksheetFields({
+    ...(meta?.worksheet ?? {}),
+    ...worksheetOverrides,
+  }) as Record<string, string>;
   const commission = meta?.commission ?? null;
 
   const commissionCheckboxDefaults = defaultCommissionCheckboxValues(
@@ -273,7 +277,11 @@ export default function WorksheetPage() {
     (!sellerTitleP ? { company: OTHER_SIDE_TITLE_UNKNOWN, name: "", email: "", phone: "" } : null);
 
   const field: MF = (props) => (
-    <F {...props} saved={ws[props.k]} onSave={saveField} />
+    <F
+      {...props}
+      saved={props.saved !== undefined ? props.saved : ws[props.k]}
+      onSave={saveField}
+    />
   );
   const f = field;
   const cb = (k: CommissionCheckboxKey) => (
