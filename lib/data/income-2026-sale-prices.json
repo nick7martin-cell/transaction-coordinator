@@ -1,0 +1,622 @@
+[
+  {
+    "closeDate": "2026-01-02",
+    "address": "1000 Carver Beach Rd",
+    "salePrice": 387000
+  },
+  {
+    "closeDate": "2026-01-05",
+    "address": "739 Maple Hills Dr",
+    "salePrice": 250000
+  },
+  {
+    "closeDate": "2026-01-09",
+    "address": "5622 1st Ave",
+    "salePrice": 299900
+  },
+  {
+    "closeDate": "2026-01-09",
+    "address": "6008 Clinton Ave",
+    "salePrice": 330000
+  },
+  {
+    "closeDate": "2026-01-09",
+    "address": "8950 Knollwood",
+    "salePrice": 416500
+  },
+  {
+    "closeDate": "2026-01-15",
+    "address": "5507 Fenning Ave",
+    "salePrice": 1060000
+  },
+  {
+    "closeDate": "2026-01-16",
+    "address": "783 Iglehart Ave",
+    "salePrice": 342500
+  },
+  {
+    "closeDate": "2026-01-23",
+    "address": "13867 Virginia Ave",
+    "salePrice": 393000
+  },
+  {
+    "closeDate": "2026-01-23",
+    "address": "8190 Kelzer Pond Drive",
+    "salePrice": 794900
+  },
+  {
+    "closeDate": "2026-01-28",
+    "address": "6583 Bellflower Dr",
+    "salePrice": 649990
+  },
+  {
+    "closeDate": "2026-01-31",
+    "address": "23556 116th St",
+    "salePrice": 618500
+  },
+  {
+    "closeDate": "2026-02-02",
+    "address": "1105 Otto Dr",
+    "salePrice": 379900
+  },
+  {
+    "closeDate": "2026-02-02",
+    "address": "5836 Chicago Ave",
+    "salePrice": 480000
+  },
+  {
+    "closeDate": "2026-02-02",
+    "address": "7011 Valley View Rd",
+    "salePrice": 799000
+  },
+  {
+    "closeDate": "2026-02-02",
+    "address": "7636 Borman Way",
+    "salePrice": 225000
+  },
+  {
+    "closeDate": "2026-02-04",
+    "address": "319 Heritage Trail",
+    "salePrice": 281000
+  },
+  {
+    "closeDate": "2026-02-05",
+    "address": "723 Charles Ave",
+    "salePrice": 499900
+  },
+  {
+    "closeDate": "2026-02-06",
+    "address": "438 N Washington St",
+    "salePrice": 280000
+  },
+  {
+    "closeDate": "2026-02-09",
+    "address": "329 E 50th St",
+    "salePrice": 338000
+  },
+  {
+    "closeDate": "2026-02-09",
+    "address": "954 Silvercreek Ave",
+    "salePrice": 415000
+  },
+  {
+    "closeDate": "2026-02-10",
+    "address": "4011 Maciver Ave",
+    "salePrice": 2200000
+  },
+  {
+    "closeDate": "2026-02-16",
+    "address": "1808 Tatum St",
+    "salePrice": 370000
+  },
+  {
+    "closeDate": "2026-02-16",
+    "address": "7112 72nd Lane",
+    "salePrice": 54000
+  },
+  {
+    "closeDate": "2026-02-16",
+    "address": "9340 Ranchview Lane",
+    "salePrice": 225000
+  },
+  {
+    "closeDate": "2026-02-17",
+    "address": "5298 S Park Drive",
+    "salePrice": 415000
+  },
+  {
+    "closeDate": "2026-02-23",
+    "address": "3216 Kentucky Ave",
+    "salePrice": 433000
+  },
+  {
+    "closeDate": "2026-02-25",
+    "address": "17926 Hidden Creek Trail",
+    "salePrice": 721500
+  },
+  {
+    "closeDate": "2026-02-26",
+    "address": "1913 Ironwood Dr",
+    "salePrice": 503000
+  },
+  {
+    "closeDate": "2026-02-26",
+    "address": "2865 Upper 79 Ct",
+    "salePrice": 196500
+  },
+  {
+    "closeDate": "2026-02-26",
+    "address": "5339 Manitou",
+    "salePrice": 550000
+  },
+  {
+    "closeDate": "2026-02-27",
+    "address": "309 Bridge St",
+    "salePrice": 375000
+  },
+  {
+    "closeDate": "2026-02-27",
+    "address": "510 Spruce St",
+    "salePrice": 286500
+  },
+  {
+    "closeDate": "2026-03-02",
+    "address": "845 36th Ave",
+    "salePrice": 184000
+  },
+  {
+    "closeDate": "2026-03-05",
+    "address": "4248 Bridgewood Terrace",
+    "salePrice": 250000
+  },
+  {
+    "closeDate": "2026-03-05",
+    "address": "6933 232nd Ave",
+    "salePrice": 515000
+  },
+  {
+    "closeDate": "2026-03-11",
+    "address": "1319 Angel Ave",
+    "salePrice": 387500
+  },
+  {
+    "closeDate": "2026-03-13",
+    "address": "17241 Glencoe Ave",
+    "salePrice": 445000
+  },
+  {
+    "closeDate": "2026-03-13",
+    "address": "2767 21st St",
+    "salePrice": 340500
+  },
+  {
+    "closeDate": "2026-03-13",
+    "address": "5580 Aldine St",
+    "salePrice": 320000
+  },
+  {
+    "closeDate": "2026-03-19",
+    "address": "5103 207th St",
+    "salePrice": 256000
+  },
+  {
+    "closeDate": "2026-03-26",
+    "address": "1227 5th St",
+    "salePrice": 280000
+  },
+  {
+    "closeDate": "2026-03-26",
+    "address": "3621 Minnehaha",
+    "salePrice": 75000
+  },
+  {
+    "closeDate": "2026-03-31",
+    "address": "12215 County Rd 11",
+    "salePrice": 280000
+  },
+  {
+    "closeDate": "2026-03-31",
+    "address": "7448 Louisiana Ave",
+    "salePrice": 310000
+  },
+  {
+    "closeDate": "2026-03-31",
+    "address": "919 Harvest Dr",
+    "salePrice": 392900
+  },
+  {
+    "closeDate": "2026-04-01",
+    "address": "2972 Woodbridge St",
+    "salePrice": 257000
+  },
+  {
+    "closeDate": "2026-04-02",
+    "address": "8716 N Bay Dr",
+    "salePrice": 303250
+  },
+  {
+    "closeDate": "2026-04-03",
+    "address": "4210 Webster Ave",
+    "salePrice": 460000
+  },
+  {
+    "closeDate": "2026-04-08",
+    "address": "26130 Rum River Dr",
+    "salePrice": 415000
+  },
+  {
+    "closeDate": "2026-04-09",
+    "address": "1015 York Ave",
+    "salePrice": 450000
+  },
+  {
+    "closeDate": "2026-04-13",
+    "address": "15171 Quintana Ct",
+    "salePrice": 366000
+  },
+  {
+    "closeDate": "2026-04-13",
+    "address": "2909 Maryland Ave",
+    "salePrice": 287500
+  },
+  {
+    "closeDate": "2026-04-13",
+    "address": "4637 Dale St",
+    "salePrice": 550000
+  },
+  {
+    "closeDate": "2026-04-15",
+    "address": "315 Paul Ave",
+    "salePrice": 1550000
+  },
+  {
+    "closeDate": "2026-04-15",
+    "address": "5520 Glenavon Ave",
+    "salePrice": 455000
+  },
+  {
+    "closeDate": "2026-04-16",
+    "address": "1436 Payne Ave",
+    "salePrice": 289000
+  },
+  {
+    "closeDate": "2026-04-16",
+    "address": "84 Isabel St",
+    "salePrice": 273000
+  },
+  {
+    "closeDate": "2026-04-20",
+    "address": "5425 31st Ave",
+    "salePrice": 390000
+  },
+  {
+    "closeDate": "2026-04-22",
+    "address": "10405 99th Pl",
+    "salePrice": 475000
+  },
+  {
+    "closeDate": "2026-04-24",
+    "address": "1933 Hillside Ave",
+    "salePrice": 200000
+  },
+  {
+    "closeDate": "2026-04-27",
+    "address": "7326 72nd Ln",
+    "salePrice": 30000
+  },
+  {
+    "closeDate": "2026-04-30",
+    "address": "6240 158th St",
+    "salePrice": 230000
+  },
+  {
+    "closeDate": "2026-05-01",
+    "address": "11756 Layton Path",
+    "salePrice": 610000
+  },
+  {
+    "closeDate": "2026-05-01",
+    "address": "13734 85th Ave",
+    "salePrice": 285000
+  },
+  {
+    "closeDate": "2026-05-01",
+    "address": "4222 Fairview Ave",
+    "salePrice": 479000
+  },
+  {
+    "closeDate": "2026-05-01",
+    "address": "4254 Duke Dr",
+    "salePrice": 670000
+  },
+  {
+    "closeDate": "2026-05-01",
+    "address": "669 Grand Ave",
+    "salePrice": 420000
+  },
+  {
+    "closeDate": "2026-05-01",
+    "address": "7163 Whippoorwill Lane",
+    "salePrice": 439900
+  },
+  {
+    "closeDate": "2026-05-01",
+    "address": "826 Elm St",
+    "salePrice": 276500
+  },
+  {
+    "closeDate": "2026-05-04",
+    "address": "1523 4th St",
+    "salePrice": 380000
+  },
+  {
+    "closeDate": "2026-05-07",
+    "address": "12645 Berkshire Lane",
+    "salePrice": 440000
+  },
+  {
+    "closeDate": "2026-05-08",
+    "address": "258 Dawn Ave",
+    "salePrice": 410000
+  },
+  {
+    "closeDate": "2026-05-08",
+    "address": "8040 Sunkist Blvd",
+    "salePrice": 355000
+  },
+  {
+    "closeDate": "2026-05-11",
+    "address": "2100 Highland Dr",
+    "salePrice": 265000
+  },
+  {
+    "closeDate": "2026-05-15",
+    "address": "1574 Lake Susan",
+    "salePrice": 535000
+  },
+  {
+    "closeDate": "2026-05-15",
+    "address": "3016 Perry Ave",
+    "salePrice": 338000
+  },
+  {
+    "closeDate": "2026-05-21",
+    "address": "420 Monk Ct",
+    "salePrice": 235000
+  },
+  {
+    "closeDate": "2026-05-22",
+    "address": "12367 76th Way",
+    "salePrice": 538000
+  },
+  {
+    "closeDate": "2026-05-26",
+    "address": "1871 Hyacinth",
+    "salePrice": 250000
+  },
+  {
+    "closeDate": "2026-05-27",
+    "address": "12066 Eagle St",
+    "salePrice": 370000
+  },
+  {
+    "closeDate": "2026-05-29",
+    "address": "1072 Amble Dr",
+    "salePrice": 276000
+  },
+  {
+    "closeDate": "2026-05-29",
+    "address": "1082 Carmel Ct",
+    "salePrice": 209000
+  },
+  {
+    "closeDate": "2026-05-29",
+    "address": "15250 Stevens Ave",
+    "salePrice": 425000
+  },
+  {
+    "closeDate": "2026-05-29",
+    "address": "1822 36th St",
+    "salePrice": 295000
+  },
+  {
+    "closeDate": "2026-05-29",
+    "address": "3300 Xenwood Ave",
+    "salePrice": 425000
+  },
+  {
+    "closeDate": "2026-05-29",
+    "address": "6859 Yuma Dr",
+    "salePrice": 410000
+  },
+  {
+    "closeDate": "2026-06-01",
+    "address": "14190 Sunnyslope Dr",
+    "salePrice": 415000
+  },
+  {
+    "closeDate": "2026-06-01",
+    "address": "15330 Freedom Dr",
+    "salePrice": 300000
+  },
+  {
+    "closeDate": "2026-06-01",
+    "address": "2131 Bay Dr",
+    "salePrice": 349900
+  },
+  {
+    "closeDate": "2026-06-01",
+    "address": "3256 Hampshire Ave",
+    "salePrice": 350000
+  },
+  {
+    "closeDate": "2026-06-01",
+    "address": "9585 County Rd 146",
+    "salePrice": 535000
+  },
+  {
+    "closeDate": "2026-06-02",
+    "address": "7000 Oliver Ave",
+    "salePrice": 405000
+  },
+  {
+    "closeDate": "2026-06-05",
+    "address": "2305 Golden Valley Rd",
+    "salePrice": 75000
+  },
+  {
+    "closeDate": "2026-06-07",
+    "address": "6667 Cedar Hills Dr",
+    "salePrice": 72000
+  },
+  {
+    "closeDate": "2026-06-08",
+    "address": "2615 Aspen Ct",
+    "salePrice": 300000
+  },
+  {
+    "closeDate": "2026-06-12",
+    "address": "3103 James Ave",
+    "salePrice": 105000
+  },
+  {
+    "closeDate": "2026-06-12",
+    "address": "4038 153rd Lane",
+    "salePrice": 875000
+  },
+  {
+    "closeDate": "2026-06-15",
+    "address": "700 Horseshoe Lane",
+    "salePrice": 299900
+  },
+  {
+    "closeDate": "2026-06-16",
+    "address": "1336 Hampshire Ave",
+    "salePrice": 87500
+  },
+  {
+    "closeDate": "2026-06-17",
+    "address": "13213 Manor Blvd",
+    "salePrice": 240000
+  },
+  {
+    "closeDate": "2026-06-17",
+    "address": "1428 Fox St",
+    "salePrice": 395000
+  },
+  {
+    "closeDate": "2026-06-17",
+    "address": "18224 88th Ave",
+    "salePrice": 605000
+  },
+  {
+    "closeDate": "2026-06-17",
+    "address": "3919 36th Ave",
+    "salePrice": 290000
+  },
+  {
+    "closeDate": "2026-06-17",
+    "address": "7907 W 25th St",
+    "salePrice": 406000
+  },
+  {
+    "closeDate": "2026-06-18",
+    "address": "7263 Pineview Ln",
+    "salePrice": 585000
+  },
+  {
+    "closeDate": "2026-06-24",
+    "address": "4117 Countryview Drive",
+    "salePrice": 702000
+  },
+  {
+    "closeDate": "2026-06-26",
+    "address": "15 Baillon Lane",
+    "salePrice": 550000
+  },
+  {
+    "closeDate": "2026-06-26",
+    "address": "2542 147th Ln",
+    "salePrice": 457000
+  },
+  {
+    "closeDate": "2026-06-26",
+    "address": "33644 Xenon Dr",
+    "salePrice": 900000
+  },
+  {
+    "closeDate": "2026-06-26",
+    "address": "7910 Jason Ave",
+    "salePrice": 310000
+  },
+  {
+    "closeDate": "2026-06-30",
+    "address": "22765 Wood Lane",
+    "salePrice": 634900
+  },
+  {
+    "closeDate": "2026-07-01",
+    "address": "1744 Phalen Pl",
+    "salePrice": 383000
+  },
+  {
+    "closeDate": "2026-07-02",
+    "address": "11177 Edgewood Circle",
+    "salePrice": 179900
+  },
+  {
+    "closeDate": "2026-07-06",
+    "address": "2636 226th Lane NE",
+    "salePrice": 440000
+  },
+  {
+    "closeDate": "2026-07-06",
+    "address": "632 7th St",
+    "salePrice": 300000
+  },
+  {
+    "closeDate": "2026-07-09",
+    "address": "1011 Westview Drive",
+    "salePrice": 359000
+  },
+  {
+    "closeDate": "2026-07-09",
+    "address": "17911 Vale St",
+    "salePrice": 480000
+  },
+  {
+    "closeDate": "2026-07-10",
+    "address": "3865 Ridge Drive North",
+    "salePrice": 825000
+  },
+  {
+    "closeDate": "2026-07-13",
+    "address": "3742 Lucy Ct",
+    "salePrice": 880205
+  },
+  {
+    "closeDate": "2026-07-15",
+    "address": "260 Waite Ave",
+    "salePrice": 275000
+  },
+  {
+    "closeDate": "2026-07-31",
+    "address": "8852 Brunell Way",
+    "salePrice": 320000
+  },
+  {
+    "closeDate": "2026-09-03",
+    "address": "2191 Van Dyke St",
+    "salePrice": 3450000
+  },
+  {
+    "closeDate": "2026-09-11",
+    "address": "2199 Long Lake Road",
+    "salePrice": 300000
+  },
+  {
+    "closeDate": "2026-11-05",
+    "address": "483 Charles",
+    "salePrice": 1700000
+  }
+]

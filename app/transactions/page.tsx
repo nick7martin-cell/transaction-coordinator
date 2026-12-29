@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/app-shell";
 import { TopBar } from "@/components/layout/top-bar";
+import { TeamYearStatsPanel } from "@/components/transactions/team-year-stats";
 import { TransactionCard } from "@/components/transactions/transaction-card";
 import { PropertyAddressLabel } from "@/components/transactions/property-address-label";
 import { UploadZone } from "@/components/upload/upload-zone";
@@ -18,6 +19,7 @@ import { propertyImageSrc } from "@/lib/property-image";
 import { matchesFilter, type TransactionFilter } from "@/lib/transaction-status";
 import { resolveStatus } from "@/lib/transaction-lifecycle";
 import { usePropertyPhotoSync } from "@/lib/use-property-photo-sync";
+import type { TeamYearStats } from "@/lib/team-stats";
 import { coerceExtractedData, type Transaction } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { LayoutGrid, List, Loader2, Plus } from "lucide-react";
@@ -62,17 +64,26 @@ export default function TransactionsPage() {
   const [showUpload, setShowUpload] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [agentFilter, setAgentFilter] = useState("");
+  const [teamStats, setTeamStats] = useState<TeamYearStats | null>(null);
 
   const loadTransactions = useCallback(async () => {
     try {
-      const res = await fetch("/api/transactions");
-      const data = await res.json();
-      if (!res.ok) {
+      const [listRes, statsRes] = await Promise.all([
+        fetch("/api/transactions"),
+        fetch("/api/transactions/stats"),
+      ]);
+      const data = await listRes.json();
+      if (!listRes.ok) {
         setError(data.error || "Failed to load transactions");
         return;
       }
       setTransactions(data.transactions);
       setError(null);
+
+      if (statsRes.ok) {
+        const statsPayload = await statsRes.json();
+        if (statsPayload.stats) setTeamStats(statsPayload.stats);
+      }
     } catch {
       setError("Could not load transactions");
     } finally {
@@ -186,6 +197,10 @@ export default function TransactionsPage() {
             </button>
           </div>
         </div>
+
+        {teamStats && (
+          <TeamYearStatsPanel stats={teamStats} />
+        )}
 
         {showUpload && (
           <div className="mb-8 max-w-2xl">
