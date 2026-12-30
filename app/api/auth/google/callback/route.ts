@@ -28,7 +28,7 @@ export async function GET(req: Request) {
 
   try {
     const workspace = await loadWorkspaceById(workspaceId);
-    if (!workspace) {
+    if (!workspace || workspace.type !== "team") {
       settingsUrl.searchParams.set("gmail", "error");
       return Response.redirect(settingsUrl);
     }

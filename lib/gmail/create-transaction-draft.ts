@@ -3,9 +3,6 @@ import { createGmailDraft } from "@/lib/gmail/create-draft";
 import { getAuthorizedGmailClient } from "@/lib/gmail/oauth-client";
 import { findAgentIdByName } from "@/lib/agents";
 import { supabase } from "@/lib/supabase";
-import { buildClientConnectionDraft } from "@/lib/gmail/client-draft";
-import { isClientDealSide } from "@/lib/client-fees";
-import type { TransactionParty } from "@/lib/types";
 import type { Workspace } from "@/lib/workspace-types";
 
 function worksheetString(
@@ -51,6 +48,8 @@ export async function createTransactionGmailDraft(
   transactionId: string,
   workspace: Workspace
 ): Promise<void> {
+  if (workspace.type !== "team") throw new Error("Transaction not found");
+
   const auth = await getAuthorizedGmailClient(workspace.id);
   if (!auth) {
     throw new Error("Gmail is not connected");
@@ -90,16 +89,7 @@ export async function createTransactionGmailDraft(
     .map((p) => p.email?.trim())
     .filter((e): e is string => Boolean(e));
 
-  const draft = workspace.type === "client" ? buildClientConnectionDraft({
-    workspace,
-    parties: parties as TransactionParty[],
-    side: isClientDealSide(meta?.tc_side) ? meta.tc_side : null,
-    propertyAddress: (txn.property_address as string | null) ?? null,
-    inspectionPeriodDays:
-      typeof txn.inspection_period_days === "number"
-        ? txn.inspection_period_days
-        : null,
-  }) : buildOpeningEmailDraft({
+  const draft = buildOpeningEmailDraft({
     propertyAddress: (txn.property_address as string | null) ?? null,
     inspectionPeriodDays:
       typeof txn.inspection_period_days === "number"

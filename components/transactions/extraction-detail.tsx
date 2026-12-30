@@ -980,11 +980,11 @@ export function ExtractionDetail({
   useEffect(() => { loadMeta(); }, [loadMeta]);
 
   useEffect(() => {
-    workspaceFetch("/api/auth/google/status")
+    workspaceFetch(isClientWorkspace ? "/api/auth/zoho/status" : "/api/auth/google/status")
       .then((res) => res.json())
       .then((data) => setGmailConnected(!!data.connected))
       .catch(() => setGmailConnected(false));
-  }, []);
+  }, [isClientWorkspace]);
 
   const showIntroEmDraft = useMemo(() => {
     if (isClientWorkspace) return false;
@@ -1002,7 +1002,7 @@ export function ExtractionDetail({
     if (isClientWorkspace && !gmailConnected) {
       setDraftEmailFeedback({
         type: "error",
-        message: "Connect Gmail for this workspace to create drafts.",
+        message: "Connect Zoho Mail to create drafts.",
         needsGmail: true,
       });
       return;
@@ -1020,7 +1020,7 @@ export function ExtractionDetail({
       }
       setDraftEmailFeedback({
         type: "success",
-        message: "Draft created — check Gmail",
+        message: isClientWorkspace ? "Draft created — check Zoho Mail" : "Draft created — check Gmail",
       });
     } catch (err) {
       setDraftEmailFeedback({
@@ -1500,6 +1500,19 @@ export function ExtractionDetail({
                   )}
                 >
                   {draftEmailFeedback.message}
+                  {isClientWorkspace && draftEmailFeedback.type === "success" && (
+                    <>
+                      {" "}
+                      <a
+                        href="https://mail.zoho.com/zm/#mail/folder/drafts"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold underline"
+                      >
+                        Open Drafts
+                      </a>
+                    </>
+                  )}
                   {draftEmailFeedback.needsGmail && (
                     <>
                       {" "}

@@ -4,6 +4,9 @@ import { withActiveWorkspace } from "@/lib/workspace";
 export async function GET() {
   try {
     return withActiveWorkspace(async (workspace) => {
+      if (workspace.type !== "team") {
+        return Response.json({ error: "Not found" }, { status: 404 });
+      }
       const url = getGoogleAuthUrl(workspace.id);
       return Response.redirect(url);
     });
