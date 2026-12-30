@@ -1,4 +1,10 @@
 import {
+  detectClientSide,
+  detectClientSideFromParties,
+  fillClientAgentContact,
+} from "@/lib/client-agent";
+import { feesForSideChange, mapClientDealFees } from "@/lib/client-fees";
+import {
   extractFromDocuments,
   extractSupplementalContacts,
 } from "@/lib/extract-pdf";
@@ -31,10 +37,25 @@ import {
   type Transaction,
   type TransactionParty,
 } from "@/lib/types";
+import { extractionContextFor } from "@/lib/workspace-extraction";
+import { requireWriteWorkspace } from "@/lib/workspace";
+import { runWithWorkspace } from "@/lib/workspace-runtime";
 
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
+) {
+  const write = await requireWriteWorkspace(req);
+  if ("error" in write) return write.error;
+  return runWithWorkspace(write.workspace, () =>
+    reextractInWorkspace(req, params, write.workspace)
+  );
+}
+
+async function reextractInWorkspace(
+  req: Request,
+  params: Promise<{ id: string }>,
+  workspace: import("@/lib/workspace-types").Workspace
 ) {
   try {
     const { id } = await params;
@@ -81,11 +102,17 @@ export async function POST(
 
     const [{ data: existing, error: fetchError }, { data: metaRow }] =
       await Promise.all([
-        supabase.from("extractions").select("*").eq("id", id).single(),
+        supabase
+          .from("extractions")
+          .select("*")
+          .eq("id", id)
+          .eq("workspace_id", workspace.id)
+          .maybeSingle(),
         supabase
           .from("transaction_meta")
-          .select("worksheet, commission")
+          .select("*")
           .eq("transaction_id", id)
+          .eq("workspace_id", workspace.id)
           .maybeSingle(),
       ]);
 
@@ -100,7 +127,16 @@ export async function POST(
       ? (wsParties as TransactionParty[])
       : [];
 
-    const teamSteadySide = resolveTeamSteadySideFromParties(existingParties);
+    const isClient = workspace.type === "client";
+    const currentFees = mapClientDealFees(metaRow as Record<string, unknown> | null);
+    const clientSide = isClient
+      ? currentFees.tc_side ?? detectClientSideFromParties(workspace, existingParties)
+      : null;
+    const teamSteadySide =
+      workspace.type === "team"
+        ? resolveTeamSteadySideFromParties(existingParties)
+        : clientSide === "dual" ? null : clientSide;
+    const extractionContext = extractionContextFor(workspace);
 
     let incoming;
     if (hasPdf) {
@@ -114,7 +150,8 @@ export async function POST(
       incoming = await extractFromDocuments(
         documents,
         existing.document_type,
-        notes
+        notes,
+        extractionContext
       );
     } else {
       const images = uploaded.filter(isImageFile);
@@ -123,6 +160,7 @@ export async function POST(
         propertyAddress: current.propertyAddress,
         existingParties,
         teamSteadySide,
+        workspace: extractionContext,
       });
     }
 
@@ -139,16 +177,33 @@ export async function POST(
     const { data: contacts } = await supabase
       .from("contacts")
       .select("*")
+      .eq("workspace_id", workspace.id)
       .order("type")
       .order("company_name");
 
-    let nextParties = ensureDefaultTitleParties(mergedParties, merged);
+    let nextParties =
+      workspace.type === "team"
+        ? ensureDefaultTitleParties(mergedParties, merged)
+        : mergedParties;
     const lenderMerge = mergeLenderFromExtraction(
       nextParties,
       merged,
-      (contacts ?? []) as Contact[]
+      workspace.type === "team" ? ((contacts ?? []) as Contact[]) : []
     );
-    nextParties = lenderMerge.parties;
+    nextParties = isClient
+      ? lenderMerge.parties.map((p) => fillClientAgentContact(workspace, p))
+      : lenderMerge.parties;
+    const detectedSide =
+      isClient && !currentFees.tc_side && !currentFees.billed_at
+        ? detectClientSideFromParties(workspace, nextParties) ??
+          detectClientSide(workspace, merged)
+        : null;
+    const feePatch = detectedSide
+      ? {
+          ...feesForSideChange(workspace, currentFees, detectedSide),
+          ...(currentFees.tc_fee != null ? { tc_fee: currentFees.tc_fee } : {}),
+        }
+      : {};
     const allPartiesAdded = lenderMerge.added
       ? [...partiesAdded, lenderMerge.added]
       : partiesAdded;
@@ -173,6 +228,7 @@ export async function POST(
         confidence: merged.confidence,
       })
       .eq("id", id)
+      .eq("workspace_id", workspace.id)
       .select()
       .single();
 
@@ -188,7 +244,8 @@ export async function POST(
           extracted: merged,
         })
       )
-      .eq("id", id);
+      .eq("id", id)
+      .eq("workspace_id", workspace.id);
 
     if (transactionError) {
       return Response.json({ error: transactionError.message }, { status: 500 });
@@ -197,8 +254,10 @@ export async function POST(
     const { error: metaError } = await supabase.from("transaction_meta").upsert(
       {
         transaction_id: id,
+        workspace_id: workspace.id,
         commission: metaRow?.commission ?? {},
         worksheet,
+        ...feePatch,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "transaction_id" }

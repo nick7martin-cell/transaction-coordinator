@@ -17,13 +17,16 @@ function isMissingPropertyPhotoPathColumn(error: { message?: string } | null): b
 }
 
 /** Meta for list view — works before and after supabase-property-photos.sql. */
-export async function fetchTransactionListMeta(): Promise<{
+export async function fetchTransactionListMeta(
+  workspaceId: string
+): Promise<{
   rows: TransactionListMetaRow[];
   error: string | null;
 }> {
   const withPath = await supabase
     .from("transaction_meta")
-    .select("transaction_id, commission, property_photo_path");
+    .select("transaction_id, commission, property_photo_path")
+    .eq("workspace_id", workspaceId);
 
   if (!withPath.error) {
     return { rows: (withPath.data ?? []) as TransactionListMetaRow[], error: null };
@@ -35,7 +38,8 @@ export async function fetchTransactionListMeta(): Promise<{
 
   const fallback = await supabase
     .from("transaction_meta")
-    .select("transaction_id, commission");
+    .select("transaction_id, commission")
+    .eq("workspace_id", workspaceId);
 
   if (fallback.error) {
     return { rows: [], error: fallback.error.message };

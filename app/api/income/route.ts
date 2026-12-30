@@ -19,10 +19,26 @@ import { loadTransactionIncomeInputs } from "@/lib/load-transaction-income-input
 import {
   coerceExtractedData,
 } from "@/lib/types";
+import { loadClientIncome } from "@/lib/client-income";
+import { TEAM_STEADY_WORKSPACE_ID } from "@/lib/workspace-ids";
+import { requireWriteWorkspace, withActiveWorkspace } from "@/lib/workspace";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
+  return withActiveWorkspace(async (workspace) => {
+  if (workspace.type === "client") {
+    try {
+      const income = await loadClientIncome(workspace.id);
+      return Response.json(income, { headers: { "Cache-Control": "no-store" } });
+    } catch (err) {
+      return Response.json(
+        { error: err instanceof Error ? err.message : "Failed to load income data" },
+        { status: 500 }
+      );
+    }
+  }
+
   const { searchParams } = new URL(req.url);
   const yearParam = searchParams.get("year");
   const year = yearParam ? parseInt(yearParam, 10) : new Date().getFullYear();
@@ -37,7 +53,7 @@ export async function GET(req: Request) {
     }
 
     const [inputs, trackerState] = await Promise.all([
-      loadTransactionIncomeInputs(),
+      loadTransactionIncomeInputs(TEAM_STEADY_WORKSPACE_ID),
       loadIncomeTrackerState(),
     ]);
 
@@ -81,9 +97,16 @@ export async function GET(req: Request) {
       { status: 500 }
     );
   }
+  });
 }
 
 export async function PATCH(req: Request) {
+  const write = await requireWriteWorkspace(req);
+  if ("error" in write) return write.error;
+  if (write.workspace.type !== "team") {
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+
   try {
     const body = await req.json();
     const { id, paid, closeDate } = body as {
@@ -115,7 +138,11 @@ export async function PATCH(req: Request) {
       }
 
       if (isHandledIncomeRowId(id)) {
-        await updateHandledTransactionCloseDate(id, closeDate);
+        await updateHandledTransactionCloseDate(
+          id,
+          closeDate,
+          TEAM_STEADY_WORKSPACE_ID
+        );
       } else {
         const trackerState = await loadIncomeTrackerState();
         if (!trackerState.writable) {

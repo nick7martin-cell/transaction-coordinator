@@ -168,7 +168,8 @@ async function persistLifecycleStatus(
   id: string,
   existingExtracted: unknown,
   status: PersistedTransactionStatus,
-  statusManual: boolean
+  statusManual: boolean,
+  workspaceId: string
 ): Promise<{ ok: boolean; error?: string }> {
   const extracted = withLifecycleInExtracted(
     (existingExtracted ?? {}) as Record<string, unknown>,
@@ -185,13 +186,15 @@ async function persistLifecycleStatus(
   let { error } = await supabase
     .from("extractions")
     .update(withColumns)
-    .eq("id", id);
+    .eq("id", id)
+    .eq("workspace_id", workspaceId);
 
   if (isMissingStatusColumnError(error)) {
     ({ error } = await supabase
       .from("extractions")
       .update({ extracted_data: extracted })
-      .eq("id", id));
+      .eq("id", id)
+      .eq("workspace_id", workspaceId));
   }
 
   if (error) return { ok: false, error: error.message };
@@ -200,7 +203,8 @@ async function persistLifecycleStatus(
 
 /** Persist auto-close for transactions whose closing date has passed. */
 export async function applyAutoClose(
-  transactions: Transaction[]
+  transactions: Transaction[],
+  workspaceId: string
 ): Promise<Transaction[]> {
   const closable = transactions.filter(isAutoClosable);
   if (closable.length === 0) return transactions;
@@ -212,7 +216,8 @@ export async function applyAutoClose(
         t.id,
         t.extracted_data,
         "closed",
-        false
+        false,
+        workspaceId
       );
       return { id: t.id, result };
     })
@@ -241,9 +246,10 @@ export async function applyAutoClose(
 }
 
 export async function applyAutoCloseForId(
-  transaction: Transaction
+  transaction: Transaction,
+  workspaceId: string
 ): Promise<Transaction> {
-  const [updated] = await applyAutoClose([transaction]);
+  const [updated] = await applyAutoClose([transaction], workspaceId);
   return updated;
 }
 

@@ -1,4 +1,5 @@
 import { findAgentIdByName, HUBERT_EMAIL } from "@/lib/agents";
+import { usesTeamSteadyDefaults } from "@/lib/team-defaults";
 import { sanitizeContactField } from "@/lib/format";
 import type { Contact, TransactionParty } from "@/lib/types";
 
@@ -20,6 +21,7 @@ export function isIngridWatermarkContact(
   email: string | null | undefined,
   companyName?: string | null
 ): boolean {
+  if (!usesTeamSteadyDefaults()) return false;
   const e = normalizeEmailForMatch(email);
   if (e === INGRID_WATERMARK_EMAIL || e.includes("teamingrid@") || e.includes("@wmtitle.")) {
     return true;
@@ -41,6 +43,7 @@ export function canonicalContactEmail(
   email: string | null | undefined,
   companyName?: string | null
 ): string {
+  if (!usesTeamSteadyDefaults()) return sanitizeContactField(email);
   if (isIngridWatermarkContact(contactName, email, companyName)) return INGRID_WATERMARK_EMAIL;
   if (findAgentIdByName(contactName) === "hubert-ngabirano") return HUBERT_EMAIL;
   return sanitizeContactField(email);
@@ -61,6 +64,7 @@ export function canonicalIngridPartyFields(
 }
 
 export function normalizeContact(contact: Contact): Contact {
+  if (!usesTeamSteadyDefaults()) return contact;
   const email = canonicalContactEmail(
     contact.contact_name,
     contact.email,
@@ -76,7 +80,10 @@ export function normalizeContact(contact: Contact): Contact {
 
 export function normalizePartyContact(party: TransactionParty): TransactionParty {
   let next = party;
-  if (isIngridWatermarkContact(party.name, party.email, party.company)) {
+  if (
+    usesTeamSteadyDefaults() &&
+    isIngridWatermarkContact(party.name, party.email, party.company)
+  ) {
     next = { ...party, ...canonicalIngridPartyFields(party) };
   }
   const email = canonicalContactEmail(next.name, next.email, next.company);

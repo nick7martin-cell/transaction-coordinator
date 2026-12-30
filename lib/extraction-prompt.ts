@@ -71,7 +71,30 @@ SUPPLEMENTAL SOURCES — CRITICAL:
 - Listing agent / buyer agent emails and phones often appear ONLY in supplemental emails — always check screenshots and notes for them.
 `;
 
-export function buildExtractionPrompt(documentType: string): string {
+export type ExtractionWorkspaceContext = {
+  teamDefaults: boolean;
+  agentName?: string | null;
+  agentEmail?: string | null;
+  brokerage?: string | null;
+};
+
+function workspacePromptRules(context?: ExtractionWorkspaceContext): string {
+  if (!context || context.teamDefaults) {
+    return `- Do NOT add errors about missing email or phone for Team Steady / RE/MAX Results agents on file (Nick Martin, Lucas Hansen, Luke Chase, Brett Lizotte, etc.) — Handled supplies their @teamsteady.com addresses automatically
+- Do NOT add errors for: (a) how earnestMoneyDueDate was calculated from acceptance date / business days — set earnestMoneyDueDate in JSON and omit the narrative; (b) missing buyer or seller client email/phone when not on the PA; (c) seller-side title company not yet identified when not on the PA — connection workflow fills title later`;
+  }
+  const agent = context.agentName?.trim() || "the client agent";
+  const brokerage = context.brokerage?.trim() || "the client brokerage";
+  const email = context.agentEmail?.trim();
+  return `- This deal is for ${agent} at ${brokerage}${email ? ` (${email})` : ""}. Use only contact details found in the uploaded material.
+- Do not invent a title company, lender, or agent email that is not in the documents.
+- Do NOT add errors for: (a) how earnestMoneyDueDate was calculated from acceptance date / business days — set earnestMoneyDueDate in JSON and omit the narrative; (b) missing buyer or seller client email/phone when not on the PA.`;
+}
+
+export function buildExtractionPrompt(
+  documentType: string,
+  context?: ExtractionWorkspaceContext
+): string {
   return `Extract all contract terms and transaction party contact information from this ${documentType} for a real estate transaction coordinator.
 
 COUNTEROFFERS & AMENDMENTS — CRITICAL:
@@ -95,22 +118,44 @@ RULES:
 - confidence: your overall confidence in the extraction accuracy (0-1)
 - If confidence < 0.85, set flaggedForReview to true
 - List any ambiguities or missing critical data in errors array
-- Do NOT add errors about missing email or phone for Team Steady / RE/MAX Results agents on file (Nick Martin, Lucas Hansen, Luke Chase, Brett Lizotte, etc.) — Handled supplies their @teamsteady.com addresses automatically
-- Do NOT add errors for: (a) how earnestMoneyDueDate was calculated from acceptance date / business days — set earnestMoneyDueDate in JSON and omit the narrative; (b) missing buyer or seller client email/phone when not on the PA; (c) seller-side title company not yet identified when not on the PA — connection workflow fills title later
-${SUPPLEMENTAL_CONTACT_RULES}
+${workspacePromptRules(context)}
+${context && !context.teamDefaults ? CLIENT_SUPPLEMENTAL_CONTACT_RULES : SUPPLEMENTAL_CONTACT_RULES}
 
 Return this exact JSON shape:
 ${EXTRACTION_JSON_SCHEMA}`;
 }
 
 /** Prompt when extracting contact info only from notes/screenshots (no PA PDF). */
+const CLIENT_SUPPLEMENTAL_CONTACT_RULES = `
+SUPPLEMENTAL SOURCES — CRITICAL:
+- Coordinator notes and screenshot images are first-class sources for party contact information.
+- Extract EVERY email address, phone number, company name, and person name you can reliably match to a transaction role.
+- Extract only contacts that appear in the documents, notes, or screenshots. Never fill in a default title company, closer, or lender.
+- When notes or an email say which title company a specific agent uses, map it to that agent's side: buyer agent's title → buyerTitle* fields; listing agent's title → sellerTitle* fields.
+- "Other side title" means the side opposite the client agent named above.
+- If a title company is named and its side truly cannot be determined, put the company in titleCompany and leave the side-specific title fields null.
+- Lender fields: extract from pre-approval letters and from notes or screenshots when they identify the loan officer for this transaction.
+- Listing agent / buyer agent emails and phones often appear ONLY in supplemental emails — always check screenshots and notes for them.
+`;
+
 export function buildSupplementalExtractionPrompt(context: {
   propertyAddress: string | null;
   knownParties: string;
   teamSteadySide?: "buyer" | "seller" | null;
+  workspace?: ExtractionWorkspaceContext;
 }): string {
-  const sideHint =
-    context.teamSteadySide === "buyer"
+  const clientMode = context.workspace && !context.workspace.teamDefaults;
+  const agent = context.workspace?.agentName?.trim() || "the client agent";
+  const brokerage = context.workspace?.brokerage?.trim() || "the client brokerage";
+  const sideHint = clientMode
+    ? `${agent} of ${brokerage} is the client agent on this deal.${
+        context.teamSteadySide === "buyer"
+          ? " They represent the BUYER. Title/escrow in notes without a side label is the SELLER'S title → use sellerTitle* fields."
+          : context.teamSteadySide === "seller"
+            ? " They represent the LISTING side. Title/escrow in notes without a side label is the BUYER'S title → use buyerTitle* fields."
+            : ""
+      }`
+    : context.teamSteadySide === "buyer"
       ? `Team Steady represents the BUYER on this deal. Title/escrow in notes without an explicit side label is the SELLER'S title → use sellerTitle* fields only. Do NOT re-output Lacey Rentz / All American Title / Watermark / Ingrid Bredeson unless notes explicitly say they are the seller's title.`
       : context.teamSteadySide === "seller"
         ? `Team Steady represents the LISTING side on this deal. Title/escrow in notes without an explicit side label is the BUYER'S title → use buyerTitle* fields only. Do NOT re-output the listing side's default title contact unless notes explicitly say so.`
@@ -134,11 +179,15 @@ RULES:
 - Leave contract fields (purchasePrice, closingDate, earnestMoney, etc.) as null unless explicitly stated in the supplemental material
 - Extract all party contact info you can identify: buyers, sellers, buyer agent, listing agent, lender/loan officer, buyer-side title, seller-side title
 - Parse email headers (From/To/Cc), signature blocks, and pasted contact lists carefully
-- Watermark Title buyer-side closer is always Ingrid Bredeson (teamingrid@wmtitle.com) — use that full name and email; do not add duplicate "Ingrid" rows from To/Cc lines
+${
+    clientMode
+      ? "- Extract title and agent contacts exactly as written."
+      : '- Watermark Title buyer-side closer is always Ingrid Bredeson (teamingrid@wmtitle.com) — use that full name and email; do not add duplicate "Ingrid" rows from To/Cc lines'
+  }
 - buyerEmails/buyerPhones and sellerEmails/sellerPhones arrays must align by index with buyerNames/sellerNames when possible
 - Set confidence based on how clearly the supplemental material identifies each contact
 - If confidence < 0.85, set flaggedForReview to true
-${SUPPLEMENTAL_CONTACT_RULES}
+${clientMode ? CLIENT_SUPPLEMENTAL_CONTACT_RULES : SUPPLEMENTAL_CONTACT_RULES}
 
 Return this exact JSON shape:
 ${EXTRACTION_JSON_SCHEMA}`;
@@ -160,8 +209,10 @@ export function summarizePartiesForPrompt(
 /** Omit auto-seeded Team Steady title placeholders from supplemental context so the model extracts from notes. */
 export function partiesForSupplementalPrompt(
   parties: Array<{ role: string; name: string; company: string; email: string }>,
-  _teamSteadySide: "buyer" | "seller" | null
+  _teamSteadySide: "buyer" | "seller" | null,
+  teamDefaults = true
 ): typeof parties {
+  if (!teamDefaults) return parties;
   return parties.filter((p) => {
     if (p.role !== "buyer_title" && p.role !== "seller_title") return true;
     const name = (p.name ?? "").trim().toLowerCase();

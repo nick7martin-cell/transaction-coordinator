@@ -27,6 +27,7 @@ import {
 } from "@/lib/extraction-concessions-repair";
 import type { Transaction } from "@/lib/types";
 import { coerceExtractedData } from "@/lib/types";
+import { requireWriteWorkspace, withActiveWorkspace } from "@/lib/workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -80,12 +81,14 @@ function parseSellerPaidClosingCosts(
 
 async function syncWorksheetConcessionsFromExtracted(
   transactionId: string,
-  extracted: ReturnType<typeof coerceExtractedData>
+  extracted: ReturnType<typeof coerceExtractedData>,
+  workspaceId: string
 ): Promise<void> {
   const { data: metaRow } = await supabase
     .from("transaction_meta")
     .select("worksheet, commission")
     .eq("transaction_id", transactionId)
+    .eq("workspace_id", workspaceId)
     .maybeSingle();
 
   const worksheet = applyWorksheetDefaults(
@@ -99,6 +102,7 @@ async function syncWorksheetConcessionsFromExtracted(
   await supabase.from("transaction_meta").upsert(
     {
       transaction_id: transactionId,
+      workspace_id: workspaceId,
       commission: metaRow?.commission ?? {},
       worksheet,
       updated_at: new Date().toISOString(),
@@ -111,23 +115,30 @@ export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  return withActiveWorkspace(async (workspace) => {
   const { id } = await params;
 
   const { data, error } = await supabase
     .from("extractions")
     .select("*")
     .eq("id", id)
-    .single();
+    .eq("workspace_id", workspace.id)
+    .maybeSingle();
 
   if (error) {
-    return Response.json(
-      { error: error.message },
-      { status: error.code === "PGRST116" ? 404 : 500 }
-    );
+    return Response.json({ error: error.message }, { status: 500 });
+  }
+  if (!data) {
+    return Response.json({ error: "Transaction not found" }, { status: 404 });
   }
 
   const rawExtracted = (data.extracted_data ?? {}) as Record<string, unknown>;
-  const repaired = await repairConcessionsForTransaction(id, rawExtracted);
+  const repaired = await repairConcessionsForTransaction(
+    id,
+    rawExtracted,
+    workspace.id,
+    workspace.type === "team"
+  );
   if (repaired) {
     data.extracted_data = rawExtractedWithEffectiveConcessions(
       rawExtracted,
@@ -136,19 +147,22 @@ export async function GET(
   }
 
   const transaction = normalizeTransactionRow(
-    (await applyAutoCloseForId(data as Transaction)) as unknown as Record<
+    (await applyAutoCloseForId(data as Transaction, workspace.id)) as unknown as Record<
       string,
       unknown
     >
   );
 
   return Response.json({ transaction });
+  });
 }
 
 export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const write = await requireWriteWorkspace(req);
+  if ("error" in write) return write.error;
   const { id } = await params;
   const body = await req.json();
 
@@ -174,13 +188,14 @@ export async function PATCH(
     .from("extractions")
     .select("*")
     .eq("id", id)
-    .single();
+    .eq("workspace_id", write.workspace.id)
+    .maybeSingle();
 
-  if (fetchError || !existing) {
-    return Response.json(
-      { error: fetchError?.message ?? "Transaction not found" },
-      { status: fetchError?.code === "PGRST116" ? 404 : 500 }
-    );
+  if (fetchError) {
+    return Response.json({ error: fetchError.message }, { status: 500 });
+  }
+  if (!existing) {
+    return Response.json({ error: "Transaction not found" }, { status: 404 });
   }
 
   const updates: Record<string, unknown> = {};
@@ -273,6 +288,7 @@ export async function PATCH(
     .from("extractions")
     .update(updates)
     .eq("id", id)
+    .eq("workspace_id", write.workspace.id)
     .select()
     .single();
 
@@ -281,6 +297,7 @@ export async function PATCH(
       .from("extractions")
       .update(stripStatusColumnsFromUpdates(updates))
       .eq("id", id)
+      .eq("workspace_id", write.workspace.id)
       .select()
       .single());
   }
@@ -290,6 +307,7 @@ export async function PATCH(
       .from("extractions")
       .update(stripFlaggedColumnFromUpdates(updates))
       .eq("id", id)
+      .eq("workspace_id", write.workspace.id)
       .select()
       .single());
   }
@@ -305,10 +323,11 @@ export async function PATCH(
   await supabase
     .from("transactions")
     .update(buildTransactionUpdate({ extracted }))
-    .eq("id", id);
+    .eq("id", id)
+    .eq("workspace_id", write.workspace.id);
 
-  if (hasSellerClosingCosts) {
-    await syncWorksheetConcessionsFromExtracted(id, extracted);
+  if (hasSellerClosingCosts && write.workspace.type === "team") {
+    await syncWorksheetConcessionsFromExtracted(id, extracted, write.workspace.id);
   }
 
   let transaction = normalizeTransactionRow(data) as Transaction;
@@ -320,15 +339,46 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const write = await requireWriteWorkspace(req);
+  if ("error" in write) return write.error;
   const { id } = await params;
+
+  const { data: existing } = await supabase
+    .from("extractions")
+    .select("id")
+    .eq("id", id)
+    .eq("workspace_id", write.workspace.id)
+    .maybeSingle();
+  if (!existing) {
+    return Response.json({ error: "Transaction not found" }, { status: 404 });
+  }
+
+  const { data: meta } = await supabase
+    .from("transaction_meta")
+    .select("property_photo_path")
+    .eq("transaction_id", id)
+    .eq("workspace_id", write.workspace.id)
+    .maybeSingle();
+
+  if (meta?.property_photo_path) {
+    const { deletePropertyPhotoForTransaction } = await import(
+      "@/lib/property-photo-storage"
+    );
+    await deletePropertyPhotoForTransaction(
+      id,
+      write.workspace.id,
+      meta.property_photo_path as string
+    ).catch(() => undefined);
+  }
 
   const { error: metaError } = await supabase
     .from("transaction_meta")
     .delete()
-    .eq("transaction_id", id);
+    .eq("transaction_id", id)
+    .eq("workspace_id", write.workspace.id);
 
   if (metaError) {
     return Response.json({ error: metaError.message }, { status: 500 });
@@ -337,7 +387,8 @@ export async function DELETE(
   const { error: transactionError } = await supabase
     .from("transactions")
     .delete()
-    .eq("id", id);
+    .eq("id", id)
+    .eq("workspace_id", write.workspace.id);
 
   if (transactionError) {
     return Response.json({ error: transactionError.message }, { status: 500 });
@@ -346,7 +397,8 @@ export async function DELETE(
   const { error: extractionError } = await supabase
     .from("extractions")
     .delete()
-    .eq("id", id);
+    .eq("id", id)
+    .eq("workspace_id", write.workspace.id);
 
   if (extractionError) {
     return Response.json({ error: extractionError.message }, { status: 500 });

@@ -2,11 +2,15 @@ import {
   migrateDataUrlToStorage,
   savePropertyPhotoForTransaction,
 } from "@/lib/property-photo-storage";
+import { requireWriteWorkspace } from "@/lib/workspace";
 
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const write = await requireWriteWorkspace(req);
+  if ("error" in write) return write.error;
+
   try {
     const { id } = await params;
     const contentType = req.headers.get("content-type") ?? "";
@@ -24,6 +28,7 @@ export async function POST(
       const { publicUrl, path } = await savePropertyPhotoForTransaction(
         id,
         bytes,
+        write.workspace.id,
         file.type
       );
       return Response.json({ success: true, url: publicUrl, path });
@@ -34,7 +39,11 @@ export async function POST(
       if (!body.dataUrl?.trim()) {
         return Response.json({ error: "Missing dataUrl" }, { status: 400 });
       }
-      const result = await migrateDataUrlToStorage(id, body.dataUrl.trim());
+      const result = await migrateDataUrlToStorage(
+        id,
+        body.dataUrl.trim(),
+        write.workspace.id
+      );
       if (!result) {
         return Response.json({ error: "Invalid image data" }, { status: 400 });
       }
@@ -46,9 +55,10 @@ export async function POST(
       { status: 400 }
     );
   } catch (error) {
+    const message = error instanceof Error ? error.message : "Upload failed";
     return Response.json(
-      { error: error instanceof Error ? error.message : "Upload failed" },
-      { status: 500 }
+      { error: message },
+      { status: message === "Transaction not found" ? 404 : 500 }
     );
   }
 }

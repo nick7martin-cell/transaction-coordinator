@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2, Mail } from "lucide-react";
+import { workspaceFetch } from "@/lib/workspace-fetch";
 
 export function GmailSection() {
   const searchParams = useSearchParams();
@@ -13,7 +14,7 @@ export function GmailSection() {
 
   const loadStatus = useCallback(async () => {
     try {
-      const res = await fetch("/api/auth/google/status");
+      const res = await workspaceFetch("/api/auth/google/status");
       const data = await res.json();
       setConnected(!!data.connected);
       setEmail(data.email ?? null);

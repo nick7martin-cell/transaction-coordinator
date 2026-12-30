@@ -36,12 +36,14 @@ export function incomeRowWithCloseDate(row: IncomeRow, closeDate: string): Incom
 
 export async function updateHandledTransactionCloseDate(
   transactionId: string,
-  closingDate: string
+  closingDate: string,
+  workspaceId: string
 ): Promise<void> {
   const { data: existing, error: fetchError } = await supabase
     .from("extractions")
     .select("extracted_data")
     .eq("id", transactionId)
+    .eq("workspace_id", workspaceId)
     .single();
 
   if (fetchError || !existing) {
@@ -57,6 +59,7 @@ export async function updateHandledTransactionCloseDate(
     .from("extractions")
     .update({ extracted_data: extractedBase })
     .eq("id", transactionId)
+    .eq("workspace_id", workspaceId)
     .select("extracted_data")
     .single();
 
@@ -66,7 +69,8 @@ export async function updateHandledTransactionCloseDate(
   const { error: syncError } = await supabase
     .from("transactions")
     .update(buildTransactionUpdate({ extracted }))
-    .eq("id", transactionId);
+    .eq("id", transactionId)
+    .eq("workspace_id", workspaceId);
 
   if (syncError) throw new Error(syncError.message);
 }

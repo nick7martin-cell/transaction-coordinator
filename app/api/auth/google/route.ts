@@ -1,9 +1,12 @@
 import { getGoogleAuthUrl } from "@/lib/gmail/oauth-client";
+import { withActiveWorkspace } from "@/lib/workspace";
 
 export async function GET() {
   try {
-    const url = getGoogleAuthUrl();
-    return Response.redirect(url);
+    return withActiveWorkspace(async (workspace) => {
+      const url = getGoogleAuthUrl(workspace.id);
+      return Response.redirect(url);
+    });
   } catch (err) {
     console.error("[gmail] auth redirect failed", err);
     return Response.json(

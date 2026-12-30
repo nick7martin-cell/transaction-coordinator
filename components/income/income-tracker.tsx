@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { workspaceFetch } from "@/lib/workspace-fetch";
 import {
   computeIncomeSummary,
   defaultExpandedMonthKeys,
@@ -789,7 +790,7 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/income?year=${year}`, { cache: "no-store" });
+      const res = await workspaceFetch(`/api/income?year=${year}`, { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to load income data");
       setData(json as IncomeResponse);
@@ -865,7 +866,7 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
     });
 
     try {
-      const res = await fetch("/api/income", {
+      const res = await workspaceFetch("/api/income", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, closeDate }),
@@ -884,7 +885,7 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
   async function togglePaid(id: string, paid: boolean) {
     setTogglingId(id);
     try {
-      const res = await fetch("/api/income", {
+      const res = await workspaceFetch("/api/income", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, paid }),

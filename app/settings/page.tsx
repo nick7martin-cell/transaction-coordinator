@@ -1,8 +1,5 @@
-import { Suspense } from "react";
 import { AppShell } from "@/components/layout/app-shell";
-import { AgentsSection } from "@/components/settings/agents-section";
-import { ContactsSection } from "@/components/settings/contacts-section";
-import { GmailSection } from "@/components/settings/gmail-section";
+import { SettingsSections } from "@/components/settings/settings-sections";
 
 export default function SettingsPage() {
   return (
@@ -11,17 +8,10 @@ export default function SettingsPage() {
         <div className="mb-8">
           <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">Settings</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Manage agent rosters, splits, and preferred contacts used across all transactions.
+            Manage workspace settings, Gmail, and preferred contacts.
           </p>
         </div>
-
-        <div className="space-y-8">
-          <Suspense fallback={null}>
-            <GmailSection />
-          </Suspense>
-          <AgentsSection />
-          <ContactsSection />
-        </div>
+        <SettingsSections />
       </main>
     </AppShell>
   );

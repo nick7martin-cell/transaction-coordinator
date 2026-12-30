@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Building2, Loader2, Pencil, Plus, Trash2, X, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Contact } from "@/lib/types";
+import { workspaceFetch } from "@/lib/workspace-fetch";
+import { useWorkspace } from "@/components/workspace/workspace-provider";
 import { cn } from "@/lib/utils";
 
 type ContactType = "lender" | "title";
@@ -281,6 +283,8 @@ function ContactsTable({
 }
 
 export function ContactsSection() {
+  const { workspace } = useWorkspace();
+  const isTeam = workspace?.type !== "client";
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -289,7 +293,7 @@ export function ContactsSection() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/contacts");
+      const res = await workspaceFetch("/api/contacts");
       const data = await res.json();
       if (!res.ok) { setError(data.error ?? "Failed to load contacts"); return; }
       setContacts(data.contacts ?? []);
@@ -305,13 +309,13 @@ export function ContactsSection() {
 
   async function seedDefaults() {
     setSeeding(true);
-    await fetch("/api/contacts", { method: "PUT" });
+    await workspaceFetch("/api/contacts", { method: "PUT" });
     await load();
     setSeeding(false);
   }
 
   async function handleAdd(form: ContactFormState) {
-    const res = await fetch("/api/contacts", {
+    const res = await workspaceFetch("/api/contacts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
@@ -322,7 +326,7 @@ export function ContactsSection() {
   async function handleSave(id: string, data: Omit<ContactFormState, "type">) {
     const contact = contacts.find((c) => c.id === id);
     if (!contact) return;
-    await fetch(`/api/contacts/${id}`, {
+    await workspaceFetch(`/api/contacts/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...data, type: contact.type }),
@@ -332,7 +336,7 @@ export function ContactsSection() {
 
   async function handleDelete(id: string) {
     if (!confirm("Remove this contact?")) return;
-    await fetch(`/api/contacts/${id}`, { method: "DELETE" });
+    await workspaceFetch(`/api/contacts/${id}`, { method: "DELETE" });
     await load();
   }
 
@@ -359,7 +363,7 @@ export function ContactsSection() {
             {error} — make sure you've run <code className="font-mono">supabase-setup.sql</code>
           </div>
         )}
-        {showSeedBanner && !loading && (
+        {isTeam && showSeedBanner && !loading && (
           <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
             <p className="text-sm text-amber-800">
               No contacts found. Load the default lenders and title companies?

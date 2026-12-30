@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 
 const navItems = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -49,6 +50,8 @@ export function Sidebar() {
           className="block h-7 w-7 object-contain object-left xl:h-8 xl:w-auto"
         />
       </div>
+
+      <WorkspaceSwitcher />
 
       {/* Nav */}
       <nav className="flex-1 space-y-1 px-2 xl:px-3">

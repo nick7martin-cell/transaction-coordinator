@@ -22,6 +22,8 @@ import { usePropertyPhotoSync } from "@/lib/use-property-photo-sync";
 import type { TeamYearStats } from "@/lib/team-stats";
 import { coerceExtractedData, type Transaction } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { workspaceFetch } from "@/lib/workspace-fetch";
+import { useWorkspace } from "@/components/workspace/workspace-provider";
 import { LayoutGrid, List, Loader2, Plus } from "lucide-react";
 
 const filters: { id: TransactionFilter; label: string }[] = [
@@ -65,12 +67,14 @@ export default function TransactionsPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [agentFilter, setAgentFilter] = useState("");
   const [teamStats, setTeamStats] = useState<TeamYearStats | null>(null);
+  const { workspace } = useWorkspace();
+  const isTeam = workspace?.type !== "client";
 
   const loadTransactions = useCallback(async () => {
     try {
       const [listRes, statsRes] = await Promise.all([
-        fetch("/api/transactions"),
-        fetch("/api/transactions/stats"),
+        workspaceFetch("/api/transactions"),
+        isTeam ? workspaceFetch("/api/transactions/stats") : Promise.resolve(null),
       ]);
       const data = await listRes.json();
       if (!listRes.ok) {
@@ -80,16 +84,18 @@ export default function TransactionsPage() {
       setTransactions(data.transactions);
       setError(null);
 
-      if (statsRes.ok) {
+      if (statsRes?.ok) {
         const statsPayload = await statsRes.json();
         if (statsPayload.stats) setTeamStats(statsPayload.stats);
+      } else {
+        setTeamStats(null);
       }
     } catch {
       setError("Could not load transactions");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isTeam]);
 
   useEffect(() => {
     loadTransactions();
@@ -198,7 +204,7 @@ export default function TransactionsPage() {
           </div>
         </div>
 
-        {teamStats && (
+        {isTeam && teamStats && (
           <TeamYearStatsPanel stats={teamStats} />
         )}
 
@@ -240,6 +246,7 @@ export default function TransactionsPage() {
               </button>
             ))}
           </div>
+          {isTeam && (
           <select
             value={agentFilter}
             onChange={(e) => setAgentFilter(e.target.value)}
@@ -258,6 +265,7 @@ export default function TransactionsPage() {
               </option>
             ))}
           </select>
+          )}
           </div>
         </div>
 

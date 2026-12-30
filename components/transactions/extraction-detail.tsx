@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { fillClientAgentContact } from "@/lib/client-agent";
 import { PropertyImage } from "@/components/ui/property-image";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { CommissionCalculator } from "@/components/transactions/commission-calculator";
@@ -15,6 +17,10 @@ import {
   daysUntilClosing,
 } from "@/lib/format";
 import { findAgentIdByName, teamSteadyEmailFor, HUBERT_EMAIL } from "@/lib/agents";
+import { usesTeamSteadyDefaults } from "@/lib/team-defaults";
+import { useWorkspace } from "@/components/workspace/workspace-provider";
+import { ClientFeePanel } from "@/components/transactions/client-fee-panel";
+import { workspaceFetch } from "@/lib/workspace-fetch";
 import { resolveIntroEmAgentId } from "@/lib/gmail/intro-em-draft";
 import { normalizeParties } from "@/lib/canonical-contacts";
 import { partiesToWorksheet } from "@/lib/parties-worksheet";
@@ -732,6 +738,8 @@ export function ExtractionDetail({
   onTransactionChange?: (t: Transaction) => void;
 }) {
   const router = useRouter();
+  const { workspace } = useWorkspace();
+  const isClientWorkspace = workspace?.type === "client";
 
   // ── State ──────────────────────────────────────────────────────────────────
 
@@ -770,9 +778,11 @@ export function ExtractionDetail({
   const [supplementalFiles, setSupplementalFiles] = useState<File[]>([]);
   const [gmailConnected, setGmailConnected] = useState(false);
   const [draftingEmail, setDraftingEmail] = useState(false);
+  const [feeRefreshKey, setFeeRefreshKey] = useState(0);
   const [draftEmailFeedback, setDraftEmailFeedback] = useState<{
     type: "success" | "error";
     message: string;
+    needsGmail?: boolean;
   } | null>(null);
   const [draftingIntroEm, setDraftingIntroEm] = useState(false);
   const [introEmFeedback, setIntroEmFeedback] = useState<{
@@ -848,7 +858,7 @@ export function ExtractionDetail({
     async (body: Record<string, unknown>) => {
       setSaving(true);
       try {
-        const res = await fetch(`/api/transactions/${transaction.id}/meta`, {
+        const res = await workspaceFetch(`/api/transactions/${transaction.id}/meta`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
@@ -880,7 +890,7 @@ export function ExtractionDetail({
         const latest = partiesRef.current;
         const body = { parties: latest, worksheet: partiesToWorksheet(latest) };
         console.log(`[contacts] saving ${latest.length} contacts → transaction ${transaction.id}`, latest);
-        fetch(`/api/transactions/${transaction.id}/meta`, {
+        workspaceFetch(`/api/transactions/${transaction.id}/meta`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
@@ -910,7 +920,7 @@ export function ExtractionDetail({
     const latest = partiesRef.current;
     setSaving(true);
     try {
-      await fetch(`/api/transactions/${transaction.id}/meta`, {
+      await workspaceFetch(`/api/transactions/${transaction.id}/meta`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ parties: latest, worksheet: partiesToWorksheet(latest) }),
@@ -923,8 +933,8 @@ export function ExtractionDetail({
   const loadMeta = useCallback(async () => {
     try {
       const [metaRes, contactsRes] = await Promise.all([
-        fetch(`/api/transactions/${transaction.id}/meta`),
-        fetch("/api/contacts"),
+        workspaceFetch(`/api/transactions/${transaction.id}/meta`),
+        workspaceFetch("/api/contacts"),
       ]);
       const [d, cData] = await Promise.all([metaRes.json(), contactsRes.json()]);
       const m: TransactionMeta | null = d.meta ?? null;
@@ -936,7 +946,9 @@ export function ExtractionDetail({
 
       if (m?.parties && Array.isArray(m.parties) && m.parties.length > 0) {
         let loaded = normalizeParties(m.parties);
-        const withTitle = ensureDefaultTitleParties(loaded, data);
+        const withTitle = isClientWorkspace
+          ? loaded
+          : ensureDefaultTitleParties(loaded, data);
         const titleAdded = withTitle.length > loaded.length;
         loaded = withTitle;
         console.log(`[contacts] loaded ${loaded.length} saved contacts from Supabase`);
@@ -950,7 +962,9 @@ export function ExtractionDetail({
           void patchMeta({ parties: loaded, worksheet: partiesToWorksheet(loaded) });
         }
       } else {
-        const seeded = buildInitialParties(data, contactsList);
+        const seeded = buildInitialParties(data, contactsList, {
+          teamDefaults: !isClientWorkspace,
+        });
         console.log(`[contacts] no saved roster — seeding ${seeded.length} from extraction`);
         partiesRef.current = seeded;
         setParties(seeded);
@@ -966,13 +980,14 @@ export function ExtractionDetail({
   useEffect(() => { loadMeta(); }, [loadMeta]);
 
   useEffect(() => {
-    fetch("/api/auth/google/status")
+    workspaceFetch("/api/auth/google/status")
       .then((res) => res.json())
       .then((data) => setGmailConnected(!!data.connected))
       .catch(() => setGmailConnected(false));
   }, []);
 
   const showIntroEmDraft = useMemo(() => {
+    if (isClientWorkspace) return false;
     if (resolveTeamSteadySide(data) !== "buyer") return false;
     const buyerAgent =
       parties.find((p) => p.role === "buyer_agent") ??
@@ -981,13 +996,22 @@ export function ExtractionDetail({
       );
     const agentName = buyerAgent?.name ?? data.buyerAgentName;
     return resolveIntroEmAgentId(agentName) !== null;
-  }, [data, parties]);
+  }, [data, parties, isClientWorkspace]);
 
   async function handleDraftConnectionEmail() {
+    if (isClientWorkspace && !gmailConnected) {
+      setDraftEmailFeedback({
+        type: "error",
+        message: "Connect Gmail for this workspace to create drafts.",
+        needsGmail: true,
+      });
+      return;
+    }
     setDraftingEmail(true);
     setDraftEmailFeedback(null);
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}/draft-email`, {
+      if (isClientWorkspace) await flushParties();
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}/draft-email`, {
         method: "POST",
       });
       const data = await res.json();
@@ -1012,7 +1036,7 @@ export function ExtractionDetail({
     setDraftingIntroEm(true);
     setIntroEmFeedback(null);
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}/draft-intro-em`, {
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}/draft-intro-em`, {
         method: "POST",
       });
       const payload = await res.json();
@@ -1045,7 +1069,7 @@ export function ExtractionDetail({
     try {
       const dataUrl = await compressImage(file, 1000, 0.72);
       setPhotoUrl(dataUrl); // optimistic preview
-      const res = await fetch(`/api/transactions/${transaction.id}/property-photo`, {
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}/property-photo`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dataUrl }),
@@ -1065,7 +1089,7 @@ export function ExtractionDetail({
   async function handleDelete() {
     setDeleting(true);
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}`, { method: "DELETE" });
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}`, { method: "DELETE" });
       const d = await res.json();
       if (!res.ok) {
         setReExtractError(d.error || "Could not delete transaction");
@@ -1087,7 +1111,7 @@ export function ExtractionDetail({
     setReExtractSummary(null);
 
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}/re-extract`, {
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}/re-extract`, {
         method: "POST",
         body: formData,
       });
@@ -1097,6 +1121,7 @@ export function ExtractionDetail({
         return;
       }
       onTransactionChange?.(d.transaction);
+      if (isClientWorkspace) setFeeRefreshKey((k) => k + 1);
       if (Array.isArray(d.parties)) {
         partiesRef.current = d.parties;
         setParties(d.parties);
@@ -1177,13 +1202,15 @@ export function ExtractionDetail({
         const merged = { ...p, ...patch };
         // Auto-fill a Team Steady agent email when the name changes and the
         // email is still blank — kept editable so a TC can override.
-        if ("name" in patch) {
+        if ("name" in patch && usesTeamSteadyDefaults()) {
           if (findAgentIdByName(merged.name) === "hubert-ngabirano") {
             merged.email = HUBERT_EMAIL;
           } else if (!merged.email) {
             const tsEmail = teamSteadyEmailFor(merged.name);
             if (tsEmail) merged.email = tsEmail;
           }
+        } else if ("name" in patch && workspace?.type === "client" && !merged.email) {
+          return fillClientAgentContact(workspace, merged);
         }
         return merged;
       })
@@ -1206,7 +1233,7 @@ export function ExtractionDetail({
     localStorage.setItem(reviewAckKey, "true");
     onTransactionChange?.({ ...transaction, flagged_for_review: false });
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}`, {
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}`, {
         method: "PATCH",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -1255,7 +1282,7 @@ export function ExtractionDetail({
     setUpdatingStatus(true);
     setStatusError(null);
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}`, {
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: next }),
@@ -1276,7 +1303,7 @@ export function ExtractionDetail({
   async function saveAcceptanceDate(isoDate: string) {
     setSavingAcceptanceDate(true);
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}`, {
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ acceptanceDate: isoDate }),
@@ -1293,7 +1320,7 @@ export function ExtractionDetail({
   async function saveClosingDate(isoDate: string) {
     setSavingClosingDate(true);
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}`, {
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ closingDate: isoDate }),
@@ -1310,7 +1337,7 @@ export function ExtractionDetail({
   async function savePurchasePrice(amount: number) {
     setSavingPurchasePrice(true);
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}`, {
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ purchasePrice: amount }),
@@ -1330,7 +1357,7 @@ export function ExtractionDetail({
   }) {
     setSavingSellerClosingCosts(true);
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}`, {
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sellerPaidClosingCosts: payload }),
@@ -1401,6 +1428,7 @@ export function ExtractionDetail({
 
             <div className="mt-auto pt-7 space-y-3">
               <div className="flex flex-wrap items-center gap-3">
+                {!isClientWorkspace && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -1416,6 +1444,7 @@ export function ExtractionDetail({
                   <ClipboardList className="h-4 w-4" />
                   Generate Closing Worksheet
                 </button>
+                )}
                 {gmailConnected && showIntroEmDraft && (
                   <button
                     type="button"
@@ -1431,7 +1460,7 @@ export function ExtractionDetail({
                     Draft Intro/EM Email
                   </button>
                 )}
-                {gmailConnected && (
+                {(gmailConnected || isClientWorkspace) && (
                   <button
                     type="button"
                     disabled={draftingEmail}
@@ -1465,10 +1494,18 @@ export function ExtractionDetail({
                     "rounded-xl border px-4 py-2.5 text-sm",
                     draftEmailFeedback.type === "success"
                       ? "border-good bg-good/30 text-good-ink"
-                      : "border-danger bg-danger/40 text-danger-ink"
+                      : draftEmailFeedback.needsGmail
+                        ? "border-warn bg-warn/60 text-warn-ink"
+                        : "border-danger bg-danger/40 text-danger-ink"
                   )}
                 >
                   {draftEmailFeedback.message}
+                  {draftEmailFeedback.needsGmail && (
+                    <>
+                      {" "}
+                      <Link href="/settings" className="font-semibold underline">Go to Settings</Link>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -1513,7 +1550,15 @@ export function ExtractionDetail({
       />
 
       {/* ─── 6. Commission Calculator ─── */}
-      <CommissionCalculator transaction={transaction} parties={parties} />
+      {isClientWorkspace ? (
+        <ClientFeePanel
+          transactionId={transaction.id}
+          cancelled={status === "cancelled"}
+          refreshKey={feeRefreshKey}
+        />
+      ) : (
+        <CommissionCalculator transaction={transaction} parties={parties} />
+      )}
 
       {/* ─── 7. Financials & Contingencies ─── */}
       <div className={cardCls}>

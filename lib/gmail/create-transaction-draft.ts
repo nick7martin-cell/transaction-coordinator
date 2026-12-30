@@ -3,6 +3,10 @@ import { createGmailDraft } from "@/lib/gmail/create-draft";
 import { getAuthorizedGmailClient } from "@/lib/gmail/oauth-client";
 import { findAgentIdByName } from "@/lib/agents";
 import { supabase } from "@/lib/supabase";
+import { buildClientConnectionDraft } from "@/lib/gmail/client-draft";
+import { isClientDealSide } from "@/lib/client-fees";
+import type { TransactionParty } from "@/lib/types";
+import type { Workspace } from "@/lib/workspace-types";
 
 function worksheetString(
   ws: Record<string, unknown> | null | undefined,
@@ -44,9 +48,10 @@ function resolveTeamSteadyAgentId(parties: Party[]): string | null {
  * Throws on failure so API routes can return errors to the client.
  */
 export async function createTransactionGmailDraft(
-  transactionId: string
+  transactionId: string,
+  workspace: Workspace
 ): Promise<void> {
-  const auth = await getAuthorizedGmailClient();
+  const auth = await getAuthorizedGmailClient(workspace.id);
   if (!auth) {
     throw new Error("Gmail is not connected");
   }
@@ -57,11 +62,13 @@ export async function createTransactionGmailDraft(
         .from("transactions")
         .select("property_address, inspection_period_days")
         .eq("id", transactionId)
+        .eq("workspace_id", workspace.id)
         .maybeSingle(),
       supabase
         .from("transaction_meta")
-        .select("worksheet")
+        .select("worksheet, tc_side")
         .eq("transaction_id", transactionId)
+        .eq("workspace_id", workspace.id)
         .maybeSingle(),
     ]);
 
@@ -83,7 +90,16 @@ export async function createTransactionGmailDraft(
     .map((p) => p.email?.trim())
     .filter((e): e is string => Boolean(e));
 
-  const draft = buildOpeningEmailDraft({
+  const draft = workspace.type === "client" ? buildClientConnectionDraft({
+    workspace,
+    parties: parties as TransactionParty[],
+    side: isClientDealSide(meta?.tc_side) ? meta.tc_side : null,
+    propertyAddress: (txn.property_address as string | null) ?? null,
+    inspectionPeriodDays:
+      typeof txn.inspection_period_days === "number"
+        ? txn.inspection_period_days
+        : null,
+  }) : buildOpeningEmailDraft({
     propertyAddress: (txn.property_address as string | null) ?? null,
     inspectionPeriodDays:
       typeof txn.inspection_period_days === "number"

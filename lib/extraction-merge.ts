@@ -1,4 +1,5 @@
 import { isIngridWatermarkContact } from "@/lib/canonical-contacts";
+import { usesTeamSteadyDefaults } from "@/lib/team-defaults";
 import type { ExtractedData } from "@/lib/types";
 import { sanitizeContactField } from "@/lib/format";
 import {
@@ -220,6 +221,7 @@ function titleSideDiffers(
 }
 
 function isKnownOurSideDefaultTitle(info: TitleContactInfo): boolean {
+  if (!usesTeamSteadyDefaults()) return false;
   if (isIngridWatermarkContact(info.name, info.email, info.company)) return true;
   const name = normTitleText(info.name);
   const company = normTitleText(info.company);

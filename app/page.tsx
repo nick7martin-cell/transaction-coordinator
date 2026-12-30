@@ -8,6 +8,7 @@ import { UploadZone } from "@/components/upload/upload-zone";
 import { isEffectiveActive } from "@/lib/transaction-lifecycle";
 import { usePropertyPhotoSync } from "@/lib/use-property-photo-sync";
 import type { Transaction } from "@/lib/types";
+import { workspaceFetch } from "@/lib/workspace-fetch";
 import { Loader2 } from "lucide-react";
 
 export default function Home() {
@@ -17,7 +18,7 @@ export default function Home() {
 
   const loadTransactions = useCallback(async () => {
     try {
-      const res = await fetch("/api/transactions");
+      const res = await workspaceFetch("/api/transactions");
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Failed to load transactions");

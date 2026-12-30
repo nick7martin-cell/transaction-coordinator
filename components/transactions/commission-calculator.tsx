@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Calculator, Loader2 } from "lucide-react";
+import { workspaceFetch } from "@/lib/workspace-fetch";
 import { AGENTS, findAgentIdByName, NICK_TC_FEE, teamSteadyEmailFor } from "@/lib/agents";
 import {
   applyReferral,
@@ -869,7 +870,7 @@ export function CommissionCalculator({
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}/meta`);
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}/meta`);
       const payload = await res.json();
       if (!res.ok) {
         setSaveError(await readMetaPatchError(res));
@@ -1034,7 +1035,7 @@ export function CommissionCalculator({
     setResult(commission);
     setSaving(true);
     setSaveError(null);
-    fetch(`/api/transactions/${transaction.id}/meta`, {
+    workspaceFetch(`/api/transactions/${transaction.id}/meta`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1120,7 +1121,7 @@ export function CommissionCalculator({
     setSaving(true);
     setSaveError(null);
     try {
-      const res = await fetch(`/api/transactions/${transaction.id}/meta`, {
+      const res = await workspaceFetch(`/api/transactions/${transaction.id}/meta`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

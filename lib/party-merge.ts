@@ -4,6 +4,7 @@ import {
   isIngridWatermarkContact,
   normalizePartyContact,
 } from "@/lib/canonical-contacts";
+import { usesTeamSteadyDefaults } from "@/lib/team-defaults";
 import { OTHER_SIDE_TITLE_UNKNOWN, titleInfoForSide } from "@/lib/transaction-seed";
 import { sanitizeContactField } from "@/lib/format";
 import {
@@ -134,7 +135,10 @@ function hasTitleInfo(info: TitleContactInfo): boolean {
 }
 
 function normalizeTitleInfo(info: TitleContactInfo): TitleContactInfo {
-  if (isIngridWatermarkContact(info.name, info.email, info.company)) {
+  if (
+    usesTeamSteadyDefaults() &&
+    isIngridWatermarkContact(info.name, info.email, info.company)
+  ) {
     return canonicalIngridPartyFields(info);
   }
   return {
@@ -147,6 +151,7 @@ function normalizeTitleInfo(info: TitleContactInfo): TitleContactInfo {
 
 /** Auto-seeded Team Steady title contacts — replace when supplemental extraction names someone else. */
 function isReplaceableDefaultTitle(party: TransactionParty): boolean {
+  if (!usesTeamSteadyDefaults()) return false;
   if (isIngridWatermarkContact(party.name, party.email, party.company)) return true;
 
   const name = normName(party.name);
@@ -368,10 +373,12 @@ function isExtractedSellerSideTitleCloser(
 
   const emailNorm = normEmail(email);
   const companyNorm = normName(sellerTitle.company);
-  if (companyNorm.includes("all american") && emailNorm.includes("allamericantitle")) {
-    return true;
+  if (usesTeamSteadyDefaults()) {
+    if (companyNorm.includes("all american") && emailNorm.includes("allamericantitle")) {
+      return true;
+    }
+    if (emailNorm.includes("teamjade@")) return true;
   }
-  if (emailNorm.includes("teamjade@")) return true;
 
   const closerNorm = normName(sellerTitle.name);
   const first = normName(name.split(/\s+/)[0] ?? "");
@@ -423,7 +430,9 @@ function mergeTwoParties(keep: TransactionParty, drop: TransactionParty): Transa
 function dedupeRoster(parties: TransactionParty[]): TransactionParty[] {
   let next = parties.map(normalizePartyContact);
 
-  const ingrid = next.filter((p) => isIngridWatermarkContact(p.name, p.email, p.company));
+  const ingrid = usesTeamSteadyDefaults()
+    ? next.filter((p) => isIngridWatermarkContact(p.name, p.email, p.company))
+    : [];
   if (ingrid.length > 1) {
     const keep =
       ingrid.find((p) => p.role === "buyer_title") ??

@@ -8,13 +8,20 @@ import {
 } from "@/lib/types";
 
 /** Full extraction + commission payload used for year deal stats and income rows. */
-export async function loadTransactionIncomeInputs(): Promise<
-  TransactionIncomeInput[]
-> {
+export async function loadTransactionIncomeInputs(
+  workspaceId: string
+): Promise<TransactionIncomeInput[]> {
   const [{ data: extractions, error: extError }, { data: metaRows, error: metaError }] =
     await Promise.all([
-      supabase.from("extractions").select("*").order("created_at", { ascending: false }),
-      supabase.from("transaction_meta").select("transaction_id, commission, worksheet"),
+      supabase
+        .from("extractions")
+        .select("*")
+        .eq("workspace_id", workspaceId)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("transaction_meta")
+        .select("transaction_id, commission, worksheet")
+        .eq("workspace_id", workspaceId),
     ]);
 
   if (extError) throw new Error(extError.message);

@@ -4,6 +4,7 @@ import {
 } from "@/lib/income-import";
 import seedRows2026 from "@/lib/data/income-2026-raw.json";
 import { supabase } from "@/lib/supabase";
+import { TEAM_STEADY_WORKSPACE_ID } from "@/lib/workspace-ids";
 
 export const TRACKER_ID = "default";
 const CLOSE_DATE_PREFIX = "@closeDate:";
@@ -117,14 +118,14 @@ export async function loadIncomeTrackerState(): Promise<IncomeTrackerState> {
   const full = await supabase
     .from("income_tracker")
     .select("paid_keys, close_date_overrides")
-    .eq("id", TRACKER_ID)
+    .eq("workspace_id", TEAM_STEADY_WORKSPACE_ID)
     .maybeSingle();
 
   if (full.error?.message.includes("close_date_overrides")) {
     const paidOnly = await supabase
       .from("income_tracker")
       .select("paid_keys")
-      .eq("id", TRACKER_ID)
+      .eq("workspace_id", TEAM_STEADY_WORKSPACE_ID)
       .maybeSingle();
     data = paidOnly.data as Record<string, unknown> | null;
     errorMessage = paidOnly.error?.message ?? null;
@@ -162,23 +163,39 @@ export async function loadPaidKeys(): Promise<PaidKeysState> {
 export async function saveIncomeTrackerState(state: IncomeTrackerState): Promise<void> {
   const paid_keys = serializeIncomeTrackerPaidKeys(state.keys, state.closeDateOverrides);
   const payload: Record<string, unknown> = {
-    id: TRACKER_ID,
     paid_keys,
     close_date_overrides: state.closeDateOverrides,
     updated_at: new Date().toISOString(),
   };
 
-  let { error } = await supabase.from("income_tracker").upsert(payload, { onConflict: "id" });
+  const existing = await supabase
+    .from("income_tracker")
+    .select("id")
+    .eq("workspace_id", TEAM_STEADY_WORKSPACE_ID)
+    .maybeSingle();
+
+  let error = existing.error;
+  if (!error && existing.data) {
+    ({ error } = await supabase
+      .from("income_tracker")
+      .update(payload)
+      .eq("workspace_id", TEAM_STEADY_WORKSPACE_ID));
+  } else if (!error) {
+    ({ error } = await supabase.from("income_tracker").insert({
+      id: TRACKER_ID,
+      workspace_id: TEAM_STEADY_WORKSPACE_ID,
+      ...payload,
+    }));
+  }
 
   if (error?.message.includes("close_date_overrides")) {
-    ({ error } = await supabase.from("income_tracker").upsert(
-      {
-        id: TRACKER_ID,
+    ({ error } = await supabase
+      .from("income_tracker")
+      .update({
         paid_keys,
         updated_at: new Date().toISOString(),
-      },
-      { onConflict: "id" }
-    ));
+      })
+      .eq("workspace_id", TEAM_STEADY_WORKSPACE_ID));
   }
 
   if (error) {
@@ -211,7 +228,7 @@ export async function ensure2026PaidKeysSeeded(): Promise<number> {
   const { data, error } = await supabase
     .from("income_tracker")
     .select("id")
-    .eq("id", TRACKER_ID)
+    .eq("workspace_id", TEAM_STEADY_WORKSPACE_ID)
     .maybeSingle();
 
   if (error) {

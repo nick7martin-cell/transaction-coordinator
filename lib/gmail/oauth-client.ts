@@ -1,6 +1,7 @@
 import { OAuth2Client } from "google-auth-library";
 import { createClient } from "@supabase/supabase-js";
 import { decryptToken, encryptToken } from "@/lib/gmail/token-crypto";
+import { createGmailOAuthState } from "@/lib/gmail/oauth-state";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -12,8 +13,6 @@ export const GMAIL_SCOPES = [
   "https://www.googleapis.com/auth/gmail.settings.basic",
   "https://www.googleapis.com/auth/userinfo.email",
 ];
-
-const GMAIL_ROW_ID = "default";
 
 export type StoredGmailCredentials = {
   email: string;
@@ -37,16 +36,20 @@ export function createOAuth2Client(): OAuth2Client {
   return new OAuth2Client(clientId, clientSecret, getRedirectUri());
 }
 
-export function getGoogleAuthUrl(): string {
+export function getGoogleAuthUrl(workspaceId: string): string {
   const client = createOAuth2Client();
   return client.generateAuthUrl({
     access_type: "offline",
     prompt: "consent",
     scope: GMAIL_SCOPES,
+    state: createGmailOAuthState(workspaceId),
   });
 }
 
-export async function saveTokensFromCode(code: string): Promise<string> {
+export async function saveTokensFromCode(
+  code: string,
+  workspaceId: string
+): Promise<string> {
   const client = createOAuth2Client();
   const { tokens } = await client.getToken(code);
   if (!tokens.access_token || !tokens.refresh_token) {
@@ -60,32 +63,46 @@ export async function saveTokensFromCode(code: string): Promise<string> {
   const email = userinfo.data.email;
   if (!email) throw new Error("Could not read Google account email");
 
-  const { error } = await supabase.from("gmail_integration").upsert(
-    {
-      id: GMAIL_ROW_ID,
-      email,
-      access_token_encrypted: encryptToken(tokens.access_token),
-      refresh_token_encrypted: encryptToken(tokens.refresh_token),
-      expires_at: tokens.expiry_date
-        ? new Date(tokens.expiry_date).toISOString()
-        : null,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "id" }
-  );
+  const existing = await supabase
+    .from("gmail_integration")
+    .select("id")
+    .eq("workspace_id", workspaceId)
+    .maybeSingle();
+  if (existing.error) throw new Error(existing.error.message);
+
+  const row = {
+    email,
+    access_token_encrypted: encryptToken(tokens.access_token),
+    refresh_token_encrypted: encryptToken(tokens.refresh_token),
+    expires_at: tokens.expiry_date
+      ? new Date(tokens.expiry_date).toISOString()
+      : null,
+    updated_at: new Date().toISOString(),
+    workspace_id: workspaceId,
+  };
+
+  const { error } = existing.data
+    ? await supabase
+        .from("gmail_integration")
+        .update(row)
+        .eq("workspace_id", workspaceId)
+    : await supabase.from("gmail_integration").insert({
+        id: crypto.randomUUID(),
+        ...row,
+      });
 
   if (error) throw new Error(error.message);
   return email;
 }
 
-export async function getGmailConnectionStatus(): Promise<{
+export async function getGmailConnectionStatus(workspaceId: string): Promise<{
   connected: boolean;
   email: string | null;
 }> {
   const { data, error } = await supabase
     .from("gmail_integration")
     .select("email")
-    .eq("id", GMAIL_ROW_ID)
+    .eq("workspace_id", workspaceId)
     .maybeSingle();
 
   if (error || !data?.email) return { connected: false, email: null };
@@ -93,6 +110,7 @@ export async function getGmailConnectionStatus(): Promise<{
 }
 
 async function persistRefreshedTokens(
+  workspaceId: string,
   accessToken: string,
   expiryDate: number | null
 ): Promise<void> {
@@ -103,18 +121,18 @@ async function persistRefreshedTokens(
       expires_at: expiryDate ? new Date(expiryDate).toISOString() : null,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", GMAIL_ROW_ID);
+    .eq("workspace_id", workspaceId);
 }
 
 /** Load OAuth credentials, refreshing the access token when expired. */
-export async function getAuthorizedGmailClient(): Promise<{
+export async function getAuthorizedGmailClient(workspaceId: string): Promise<{
   client: OAuth2Client;
   email: string;
 } | null> {
   const { data, error } = await supabase
     .from("gmail_integration")
     .select("email, access_token_encrypted, refresh_token_encrypted, expires_at")
-    .eq("id", GMAIL_ROW_ID)
+    .eq("workspace_id", workspaceId)
     .maybeSingle();
 
   if (error || !data) return null;
@@ -140,6 +158,7 @@ export async function getAuthorizedGmailClient(): Promise<{
     if (!credentials.access_token) return null;
     client.setCredentials(credentials);
     await persistRefreshedTokens(
+      workspaceId,
       credentials.access_token,
       credentials.expiry_date ?? null
     );

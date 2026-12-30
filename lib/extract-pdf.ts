@@ -4,6 +4,7 @@ import {
   buildSupplementalExtractionPrompt,
   partiesForSupplementalPrompt,
   summarizePartiesForPrompt,
+  type ExtractionWorkspaceContext,
 } from "@/lib/extraction-prompt";
 import { normalizeConcessionNumbers } from "@/lib/counteroffer-concessions";
 import { applyExtractionPostProcess } from "@/lib/extraction-postprocess";
@@ -118,7 +119,8 @@ type MessageContent = Anthropic.Messages.MessageCreateParams["messages"][number]
 function buildMessageContent(
   documents: ExtractionDocument[],
   documentType: string,
-  notes?: string | null
+  notes?: string | null,
+  workspace?: ExtractionWorkspaceContext
 ): MessageContent {
   const blocks: Extract<MessageContent, Array<unknown>> = [];
 
@@ -178,7 +180,7 @@ function buildMessageContent(
 
   blocks.push({
     type: "text",
-    text: buildExtractionPrompt(documentType),
+    text: buildExtractionPrompt(documentType, workspace),
   });
 
   return blocks;
@@ -188,7 +190,8 @@ function buildMessageContent(
 export async function extractFromDocuments(
   documents: ExtractionDocument[],
   documentType = "purchase_agreement",
-  notes?: string | null
+  notes?: string | null,
+  workspace?: ExtractionWorkspaceContext
 ): Promise<ExtractedData> {
   if (documents.length === 0) {
     throw new Error("At least one document is required");
@@ -200,7 +203,7 @@ export async function extractFromDocuments(
     messages: [
       {
         role: "user",
-        content: buildMessageContent(documents, documentType, notes),
+        content: buildMessageContent(documents, documentType, notes, workspace),
       },
     ],
   });
@@ -221,6 +224,7 @@ export async function extractSupplementalContacts(
     propertyAddress: string | null;
     existingParties?: TransactionParty[];
     teamSteadySide?: "buyer" | "seller" | null;
+    workspace?: ExtractionWorkspaceContext;
   }
 ): Promise<ExtractedData> {
   if (documents.length === 0 && !notes?.trim()) {
@@ -255,6 +259,7 @@ export async function extractSupplementalContacts(
     text: buildSupplementalExtractionPrompt({
       propertyAddress: context.propertyAddress,
       teamSteadySide: context.teamSteadySide ?? null,
+      workspace: context.workspace,
       knownParties: summarizePartiesForPrompt(
         partiesForSupplementalPrompt(
           (context.existingParties ?? []).map((p) => ({
@@ -263,7 +268,8 @@ export async function extractSupplementalContacts(
             company: p.company,
             email: p.email,
           })),
-          context.teamSteadySide ?? null
+          context.teamSteadySide ?? null,
+          context.workspace?.teamDefaults !== false
         )
       ),
     }),

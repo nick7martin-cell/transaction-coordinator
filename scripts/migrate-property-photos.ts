@@ -10,6 +10,7 @@ import {
   migrateDataUrlToStorage,
   publicPropertyPhotoUrl,
 } from "../lib/property-photo-storage";
+import { TEAM_STEADY_WORKSPACE_ID } from "../lib/workspace-ids";
 
 dotenv.config({ path: ".env.local" });
 
@@ -54,7 +55,11 @@ async function main() {
 
     process.stdout.write(`Migrating ${id}… `);
     try {
-      const result = await migrateDataUrlToStorage(id, photo);
+      const result = await migrateDataUrlToStorage(
+        id,
+        photo,
+        TEAM_STEADY_WORKSPACE_ID
+      );
       if (result) {
         console.log(publicPropertyPhotoUrl(result.path));
         migrated++;

@@ -22,6 +22,9 @@ export type OpeningEmailDraftInput = {
   buyerAgentName?: string | null;
   /** Other-side or agent TC contacts — CC on the connection email when present. */
   transactionCoordinatorEmails?: string[] | null;
+  extraToEmails?: string[] | null;
+  includeTeamDefaults?: boolean;
+  includeWorksheetMention?: boolean;
 };
 
 export type OpeningEmailDraft = {
@@ -81,13 +84,15 @@ export function buildOpeningEmailDraft(
     nonEmptyEmail(input.lenderEmail),
     nonEmptyEmail(input.buyerCloserEmail),
     nonEmptyEmail(input.sellerCloserEmail),
+    ...(input.extraToEmails ?? []).map((e) => nonEmptyEmail(e)),
   ]);
 
+  const includeTeamDefaults = input.includeTeamDefaults !== false;
   const cc = uniqueEmails([
     nonEmptyEmail(input.buyerAgentEmail),
     nonEmptyEmail(input.listingEmail),
-    ALWAYS_CC,
-    ...adminCcForAgent(input.teamSteadyAgentId),
+    includeTeamDefaults ? ALWAYS_CC : null,
+    ...(includeTeamDefaults ? adminCcForAgent(input.teamSteadyAgentId) : []),
     ...(input.transactionCoordinatorEmails ?? []).map((e) => nonEmptyEmail(e)),
   ]);
 
@@ -112,9 +117,14 @@ export function buildOpeningEmailDraft(
   // ── Plain-text body ────────────────────────────────────────────────────────
   const hasInspection = (input.inspectionPeriodDays ?? 0) > 0;
 
-  const attachedLine = hasInspection
-    ? "Attached you'll find the executed file and a closing worksheet with contact info for all parties. Title work can move forward once the inspection period wraps up."
-    : "Attached you'll find the executed file and a closing worksheet with contact info for all parties.";
+  const includeWorksheet = input.includeWorksheetMention !== false;
+  const attachedLine = includeWorksheet
+    ? hasInspection
+      ? "Attached you'll find the executed file and a closing worksheet with contact info for all parties. Title work can move forward once the inspection period wraps up."
+      : "Attached you'll find the executed file and a closing worksheet with contact info for all parties."
+    : hasInspection
+      ? "Attached you'll find the executed file. Title work can move forward once the inspection period wraps up."
+      : "Attached you'll find the executed file.";
 
   const lines: string[] = [
     "Hi Team,",
@@ -133,9 +143,7 @@ export function buildOpeningEmailDraft(
   // ── HTML body ─────────────────────────────────────────────────────────────
   // Always built so that address bolding and any styled elements (e.g. the
   // forward-to-title prompt) are rendered correctly in HTML-capable clients.
-  const attachedHtml = hasInspection
-    ? "Attached you'll find the executed file and a closing worksheet with contact info for all parties. Title work can move forward once the inspection period wraps up."
-    : "Attached you'll find the executed file and a closing worksheet with contact info for all parties.";
+  const attachedHtml = attachedLine;
 
   const htmlParagraphs = [
     "<p>Hi Team,</p>",

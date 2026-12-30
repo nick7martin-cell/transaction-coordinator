@@ -31,6 +31,7 @@ import { OTHER_SIDE_TITLE_UNKNOWN } from "@/lib/transaction-seed";
 import { findAgentIdByName, teamSteadyEmailFor } from "@/lib/agents";
 import { canonicalContactEmail, normalizeParties } from "@/lib/canonical-contacts";
 import { fitWorksheetInputFont } from "@/lib/worksheet-field-fit";
+import { workspaceFetch } from "@/lib/workspace-fetch";
 
 // ── Inline field (uncontrolled input that saves on blur) ──────────────────────
 
@@ -137,9 +138,9 @@ export default function WorksheetPage() {
     try {
       // Always pull the freshest saved state from Supabase (never cached).
       const [tRes, mRes, cRes] = await Promise.all([
-        fetch(`/api/transactions/${id}`, { cache: "no-store" }),
-        fetch(`/api/transactions/${id}/meta`, { cache: "no-store" }),
-        fetch("/api/contacts", { cache: "no-store" }),
+        workspaceFetch(`/api/transactions/${id}`, { cache: "no-store" }),
+        workspaceFetch(`/api/transactions/${id}/meta`, { cache: "no-store" }),
+        workspaceFetch("/api/contacts", { cache: "no-store" }),
       ]);
       const [tData, mData, cData] = await Promise.all([
         tRes.json(), mRes.json(), cRes.json(),
@@ -188,7 +189,7 @@ export default function WorksheetPage() {
     saveTimer.current = setTimeout(async () => {
       const patch = { ...pendingOverrides.current };
       pendingOverrides.current = {};
-      await fetch(`/api/transactions/${id}/meta`, {
+      await workspaceFetch(`/api/transactions/${id}/meta`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ worksheet: patch }),

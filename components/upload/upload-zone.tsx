@@ -16,6 +16,7 @@ import {
   isImageFile,
   isPdfFile,
 } from "@/lib/upload-files";
+import { workspaceFetch } from "@/lib/workspace-fetch";
 import { cn } from "@/lib/utils";
 
 /** Hard cap on Vercel serverless request bodies — not raised via next.config. */
@@ -55,7 +56,7 @@ function payloadTooLargeMessage(totalBytes: number): string {
 async function postExtract(
   formData: FormData
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
-  const res = await fetch("/api/extract", {
+  const res = await workspaceFetch("/api/extract", {
     method: "POST",
     body: formData,
   });

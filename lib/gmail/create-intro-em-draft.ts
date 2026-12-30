@@ -42,8 +42,11 @@ async function fetchHtmlSignature(client: OAuth2Client): Promise<string | undefi
  * Create the buyer intro / earnest money / insurance Gmail draft.
  * Only valid for buy-side deals with Lucas, Luke, Brett, or Jadde as buyer's agent.
  */
-export async function createIntroEmGmailDraft(transactionId: string): Promise<void> {
-  const auth = await getAuthorizedGmailClient();
+export async function createIntroEmGmailDraft(
+  transactionId: string,
+  workspaceId: string
+): Promise<void> {
+  const auth = await getAuthorizedGmailClient(workspaceId);
   if (!auth) {
     throw new Error("Gmail is not connected");
   }
@@ -54,16 +57,19 @@ export async function createIntroEmGmailDraft(transactionId: string): Promise<vo
         .from("transactions")
         .select("earnest_money")
         .eq("id", transactionId)
+        .eq("workspace_id", workspaceId)
         .maybeSingle(),
       supabase
         .from("extractions")
         .select("extracted_data")
         .eq("id", transactionId)
+        .eq("workspace_id", workspaceId)
         .maybeSingle(),
       supabase
         .from("transaction_meta")
         .select("worksheet")
         .eq("transaction_id", transactionId)
+        .eq("workspace_id", workspaceId)
         .maybeSingle(),
     ]);
 

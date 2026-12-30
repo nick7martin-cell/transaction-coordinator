@@ -1,5 +1,6 @@
 import { canonicalContactEmail, normalizePartyContact } from "@/lib/canonical-contacts";
 import { findAgentIdByName } from "@/lib/agents";
+import { usesTeamSteadyDefaults } from "@/lib/team-defaults";
 import type { Contact, ExtractedData, TransactionParty } from "@/lib/types";
 import { makeParty, seedPartiesFromExtraction } from "@/lib/types";
 
@@ -107,7 +108,7 @@ export function titleInfoForSide(
   );
   if (!legacyCompany || hasSideSpecificCompany) return empty;
 
-  const ourSide = resolveTeamSteadySide(d);
+  const ourSide = usesTeamSteadyDefaults() ? resolveTeamSteadySide(d) : "buyer";
   const otherSide: "buyer" | "seller" = ourSide === "buyer" ? "seller" : "buyer";
   if (side !== otherSide) return empty;
 
@@ -202,7 +203,7 @@ export function lenderPartyFromExtraction(
   if (!d.hasPreApprovalLetter) return null;
   if (!d.lenderName && !d.lenderCompany) return null;
 
-  const preferred = matchPreferredLender(d, contacts);
+  const preferred = contacts.length > 0 ? matchPreferredLender(d, contacts) : null;
   if (preferred) return contactToParty(preferred, "lender");
 
   return makeParty({
@@ -253,9 +254,17 @@ function ourSideTitleParty(
 /** Build the full initial parties roster for a newly created transaction. */
 export function buildInitialParties(
   d: ExtractedData,
-  contacts: Contact[]
+  contacts: Contact[],
+  options?: { teamDefaults?: boolean }
 ): TransactionParty[] {
   const parties = seedPartiesFromExtraction(d);
+  if (options?.teamDefaults === false) {
+    const lender = lenderPartyFromExtraction(d, []);
+    if (lender && !parties.some((p) => p.role === "lender")) {
+      parties.push(lender);
+    }
+    return parties;
+  }
 
   // Dual agency: Team Steady handles both sides — seed the preferred title
   // contact on both the buyer and seller title slots.

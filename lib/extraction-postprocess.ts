@@ -1,4 +1,5 @@
 import { AGENTS, findAgentIdByName, teamSteadyEmailFor } from "@/lib/agents";
+import { usesTeamSteadyDefaults } from "@/lib/team-defaults";
 import { applyCounterofferConcessionOverride } from "@/lib/counteroffer-concessions";
 import type { ExtractedData, Transaction } from "@/lib/types";
 
@@ -37,6 +38,7 @@ export function applyReviewDismissToTransaction(t: Transaction): Transaction {
 }
 
 function enrichTeamSteadyAgentContacts(d: ExtractedData): ExtractedData {
+  if (!usesTeamSteadyDefaults()) return d;
   let buyerAgentEmail = d.buyerAgentEmail;
   let listingAgentEmail = d.listingAgentEmail;
 
@@ -177,6 +179,7 @@ function isTeamSteadyAgentContactError(err: string, d: ExtractedData): boolean {
       lower.includes("missing"));
 
   if (!contactGap) return false;
+  if (!usesTeamSteadyDefaults()) return false;
 
   for (const name of [d.buyerAgentName, d.listingAgentName]) {
     if (!name?.trim() || !findAgentIdByName(name)) continue;

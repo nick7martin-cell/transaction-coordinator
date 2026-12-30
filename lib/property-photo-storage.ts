@@ -1,9 +1,11 @@
 import { supabase } from "@/lib/supabase";
-
 export const PROPERTY_PHOTOS_BUCKET = "property-photos";
 
-export function propertyPhotoObjectPath(transactionId: string): string {
-  return `${transactionId}/cover.jpg`;
+export function propertyPhotoObjectPath(
+  transactionId: string,
+  workspaceId: string
+): string {
+  return `${workspaceId}/${transactionId}/cover.jpg`;
 }
 
 export function publicPropertyPhotoUrl(path: string | null | undefined): string | null {
@@ -21,13 +23,29 @@ export function isEmbeddedPropertyPhoto(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("data:image/");
 }
 
+async function assertDealInWorkspace(
+  transactionId: string,
+  workspaceId: string
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("extractions")
+    .select("id")
+    .eq("id", transactionId)
+    .eq("workspace_id", workspaceId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Transaction not found");
+}
+
 /** Upload JPEG bytes and persist path + public URL on transaction_meta. */
 export async function savePropertyPhotoForTransaction(
   transactionId: string,
   imageBytes: Buffer,
+  workspaceId: string,
   contentType = "image/jpeg"
 ): Promise<{ path: string; publicUrl: string }> {
-  const path = propertyPhotoObjectPath(transactionId);
+  await assertDealInWorkspace(transactionId, workspaceId);
+  const path = propertyPhotoObjectPath(transactionId, workspaceId);
   const { error: uploadError } = await supabase.storage
     .from(PROPERTY_PHOTOS_BUCKET)
     .upload(path, imageBytes, {
@@ -47,6 +65,7 @@ export async function savePropertyPhotoForTransaction(
     .from("transaction_meta")
     .select("worksheet")
     .eq("transaction_id", transactionId)
+    .eq("workspace_id", workspaceId)
     .maybeSingle();
 
   const worksheet = (existing?.worksheet ?? {}) as Record<string, unknown>;
@@ -61,6 +80,7 @@ export async function savePropertyPhotoForTransaction(
     .from("transaction_meta")
     .update(patch)
     .eq("transaction_id", transactionId)
+    .eq("workspace_id", workspaceId)
     .select("transaction_id")
     .maybeSingle();
 
@@ -71,6 +91,7 @@ export async function savePropertyPhotoForTransaction(
   if (!updated) {
     const { error: insertError } = await supabase.from("transaction_meta").insert({
       transaction_id: transactionId,
+      workspace_id: workspaceId,
       commission: {},
       ...patch,
     });
@@ -82,7 +103,8 @@ export async function savePropertyPhotoForTransaction(
 
 export async function migrateDataUrlToStorage(
   transactionId: string,
-  dataUrl: string
+  dataUrl: string,
+  workspaceId: string
 ): Promise<{ path: string; publicUrl: string } | null> {
   if (!isEmbeddedPropertyPhoto(dataUrl)) return null;
 
@@ -93,5 +115,20 @@ export async function migrateDataUrlToStorage(
   const buffer = Buffer.from(match[2], "base64");
   if (buffer.length === 0) return null;
 
-  return savePropertyPhotoForTransaction(transactionId, buffer, contentType);
+  return savePropertyPhotoForTransaction(
+    transactionId,
+    buffer,
+    workspaceId,
+    contentType
+  );
+}
+
+export async function deletePropertyPhotoForTransaction(
+  transactionId: string,
+  workspaceId: string,
+  path: string | null | undefined
+): Promise<void> {
+  await assertDealInWorkspace(transactionId, workspaceId);
+  if (!path?.trim()) return;
+  await supabase.storage.from(PROPERTY_PHOTOS_BUCKET).remove([path]);
 }

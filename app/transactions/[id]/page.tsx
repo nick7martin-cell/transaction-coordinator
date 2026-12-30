@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { ExtractionDetail } from "@/components/transactions/extraction-detail";
 import type { Transaction } from "@/lib/types";
+import { workspaceFetch } from "@/lib/workspace-fetch";
 import { ArrowLeft, Loader2 } from "lucide-react";
 
 export default function TransactionDetailPage() {
@@ -18,7 +19,7 @@ export default function TransactionDetailPage() {
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch(`/api/transactions/${id}`);
+        const res = await workspaceFetch(`/api/transactions/${id}`);
         const data = await res.json();
         if (!res.ok) { setError(data.error || "Transaction not found"); return; }
         setTransaction(data.transaction);

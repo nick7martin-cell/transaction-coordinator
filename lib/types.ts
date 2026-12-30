@@ -1,5 +1,6 @@
 import type { CommissionResult } from "@/lib/commission";
 import { teamSteadyEmailFor, HUBERT_EMAIL, findAgentIdByName } from "@/lib/agents";
+import { usesTeamSteadyDefaults } from "@/lib/team-defaults";
 import { applyExtractionPostProcess } from "@/lib/extraction-postprocess";
 import {
   sanitizeContactField,
@@ -203,6 +204,7 @@ export function makeParty(p: Omit<TransactionParty, "id">): TransactionParty {
 export function withTeamSteadyEmail<T extends { name: string; email: string }>(p: T): T {
   const email = sanitizeContactField(p.email);
   const base = email === p.email ? p : { ...p, email };
+  if (!usesTeamSteadyDefaults()) return base;
   if (findAgentIdByName(p.name) === "hubert-ngabirano") {
     return { ...base, email: HUBERT_EMAIL };
   }

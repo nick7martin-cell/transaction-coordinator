@@ -1,9 +1,12 @@
 import { getGmailConnectionStatus } from "@/lib/gmail/oauth-client";
+import { withActiveWorkspace } from "@/lib/workspace";
 
 export async function GET() {
   try {
-    const status = await getGmailConnectionStatus();
-    return Response.json(status);
+    return withActiveWorkspace(async (workspace) => {
+      const status = await getGmailConnectionStatus(workspace.id);
+      return Response.json(status);
+    });
   } catch (err) {
     console.error("[gmail] status check failed", err);
     return Response.json({ connected: false, email: null });

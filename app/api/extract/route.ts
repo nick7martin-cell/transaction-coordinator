@@ -1,3 +1,5 @@
+import { detectClientSide, fillClientAgentContact } from "@/lib/client-agent";
+import { feeForSide } from "@/lib/client-fees";
 import { extractFromDocuments } from "@/lib/extract-pdf";
 import { partiesToWorksheet } from "@/lib/parties-worksheet";
 import { supabase } from "@/lib/supabase";
@@ -16,8 +18,20 @@ import {
   worksheetConcessionsOverwrite,
 } from "@/lib/worksheet-defaults";
 import type { Contact } from "@/lib/types";
+import { extractionContextFor } from "@/lib/workspace-extraction";
+import { requireWriteWorkspace } from "@/lib/workspace";
+import { runWithWorkspace } from "@/lib/workspace-runtime";
 
 export async function POST(req: Request) {
+  const write = await requireWriteWorkspace(req);
+  if ("error" in write) return write.error;
+  return runWithWorkspace(write.workspace, () => extractInWorkspace(req, write.workspace));
+}
+
+async function extractInWorkspace(
+  req: Request,
+  workspace: import("@/lib/workspace-types").Workspace
+) {
   try {
     const formData = await req.formData();
     const documentType = (formData.get("type") as string) || "purchase_agreement";
@@ -67,7 +81,12 @@ export async function POST(req: Request) {
       })
     );
 
-    const result = await extractFromDocuments(documents, documentType, notes);
+    const result = await extractFromDocuments(
+      documents,
+      documentType,
+      notes,
+      extractionContextFor(workspace)
+    );
     const fileName = primaryFileName(uploaded);
 
     const { data, error } = await supabase
@@ -78,6 +97,7 @@ export async function POST(req: Request) {
         extracted_data: result,
         flagged_for_review: result.flaggedForReview,
         confidence: result.confidence,
+        workspace_id: workspace.id,
       })
       .select();
 
@@ -90,40 +110,65 @@ export async function POST(req: Request) {
     const { error: transactionError } = await supabase
       .from("transactions")
       .insert(
-        buildTransactionRow({
-          id: transactionId,
-          documentType,
-          fileName,
-          extracted: result,
-        })
+        {
+          ...buildTransactionRow({
+            id: transactionId,
+            documentType,
+            fileName,
+            extracted: result,
+          }),
+          workspace_id: workspace.id,
+        }
       );
 
     if (transactionError) {
-      await supabase.from("extractions").delete().eq("id", transactionId);
+      await supabase
+        .from("extractions")
+        .delete()
+        .eq("id", transactionId)
+        .eq("workspace_id", workspace.id);
       return Response.json({ error: transactionError.message }, { status: 500 });
     }
 
     const { data: contacts } = await supabase
       .from("contacts")
       .select("*")
+      .eq("workspace_id", workspace.id)
       .order("type")
       .order("company_name");
 
-    const parties = mergePartiesFromExtraction(
-      buildInitialParties(result, (contacts ?? []) as Contact[]),
+    const mergedParties = mergePartiesFromExtraction(
+      buildInitialParties(result, (contacts ?? []) as Contact[], {
+        teamDefaults: workspace.type === "team",
+      }),
       result
     ).parties;
-    const worksheet = applyWorksheetDefaults({}, {
-      ...partiesToWorksheet(parties),
-      ...worksheetConcessionsOverwrite(result),
-      _parties: parties,
-    });
+    const isClient = workspace.type === "client";
+    const parties = isClient
+      ? mergedParties.map((p) => fillClientAgentContact(workspace, p))
+      : mergedParties;
+    const clientSide = isClient ? detectClientSide(workspace, result) : null;
+    const worksheet =
+      workspace.type === "team"
+        ? applyWorksheetDefaults({}, {
+            ...partiesToWorksheet(parties),
+            ...worksheetConcessionsOverwrite(result),
+            _parties: parties,
+          })
+        : {
+            ...partiesToWorksheet(parties),
+            _parties: parties,
+          };
 
     await supabase.from("transaction_meta").upsert(
       {
         transaction_id: transactionId,
+        workspace_id: workspace.id,
         commission: {},
         worksheet,
+        ...(isClient
+          ? { tc_side: clientSide, tc_fee: feeForSide(workspace, clientSide) }
+          : {}),
         updated_at: new Date().toISOString(),
       },
       { onConflict: "transaction_id" }

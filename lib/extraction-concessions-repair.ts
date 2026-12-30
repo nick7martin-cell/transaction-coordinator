@@ -37,7 +37,9 @@ export function rawExtractedWithEffectiveConcessions(
 /** Persist counteroffer-corrected concessions and sync CW line 159. */
 export async function repairConcessionsForTransaction(
   transactionId: string,
-  rawExtracted: Record<string, unknown>
+  rawExtracted: Record<string, unknown>,
+  workspaceId: string,
+  syncWorksheet = true
 ): Promise<ExtractedData | null> {
   if (!concessionsRepairNeeded(rawExtracted)) return null;
 
@@ -50,36 +52,42 @@ export async function repairConcessionsForTransaction(
   await supabase
     .from("extractions")
     .update({ extracted_data: extractedPayload })
-    .eq("id", transactionId);
+    .eq("id", transactionId)
+    .eq("workspace_id", workspaceId);
 
   await supabase
     .from("transactions")
     .update(buildTransactionUpdate({ extracted: effective }))
-    .eq("id", transactionId);
+    .eq("id", transactionId)
+    .eq("workspace_id", workspaceId);
 
-  const { data: metaRow } = await supabase
-    .from("transaction_meta")
-    .select("worksheet, commission")
-    .eq("transaction_id", transactionId)
-    .maybeSingle();
+  if (syncWorksheet) {
+    const { data: metaRow } = await supabase
+      .from("transaction_meta")
+      .select("worksheet, commission")
+      .eq("transaction_id", transactionId)
+      .eq("workspace_id", workspaceId)
+      .maybeSingle();
 
-  const worksheet = applyWorksheetDefaults(
-    metaRow?.worksheet as Record<string, unknown> | null | undefined,
-    {
-      ...((metaRow?.worksheet ?? {}) as Record<string, unknown>),
-      ...worksheetConcessionsOverwrite(effective),
-    }
-  );
+    const worksheet = applyWorksheetDefaults(
+      metaRow?.worksheet as Record<string, unknown> | null | undefined,
+      {
+        ...((metaRow?.worksheet ?? {}) as Record<string, unknown>),
+        ...worksheetConcessionsOverwrite(effective),
+      }
+    );
 
-  await supabase.from("transaction_meta").upsert(
-    {
-      transaction_id: transactionId,
-      commission: metaRow?.commission ?? {},
-      worksheet,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "transaction_id" }
-  );
+    await supabase.from("transaction_meta").upsert(
+      {
+        transaction_id: transactionId,
+        workspace_id: workspaceId,
+        commission: metaRow?.commission ?? {},
+        worksheet,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "transaction_id" }
+    );
+  }
 
   return effective;
 }
