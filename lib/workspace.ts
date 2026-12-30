@@ -9,8 +9,9 @@ import { runWithWorkspace } from "@/lib/workspace-runtime";
 import "@/lib/workspace-runtime";
 import type { Workspace } from "@/lib/workspace-types";
 
-const WORKSPACE_SELECT =
-  "id, type, name, color, agent_name, email, phone, brokerage, contract_to_close_fee, dual_side_fee, uses_remax_worksheet";
+// "*" keeps the app working if the code is deployed before archived_at exists.
+// mapWorkspace decides which fields leave the server.
+const WORKSPACE_SELECT = "*";
 
 function asNumber(value: unknown): number | null {
   if (value == null || value === "") return null;
@@ -31,10 +32,17 @@ export function mapWorkspace(row: Record<string, unknown>): Workspace {
     contract_to_close_fee: asNumber(row.contract_to_close_fee),
     dual_side_fee: asNumber(row.dual_side_fee),
     uses_remax_worksheet: row.uses_remax_worksheet === true,
+    archived_at: (row.archived_at as string | null) ?? null,
   };
 }
 
+/** Workspaces shown in the switcher. */
 export async function listWorkspaces(): Promise<Workspace[]> {
+  return (await listAllWorkspaces()).filter((w) => !w.archived_at);
+}
+
+/** Active and archived workspaces. */
+export async function listAllWorkspaces(): Promise<Workspace[]> {
   const { data, error } = await supabase
     .from("workspaces")
     .select(WORKSPACE_SELECT)
@@ -43,7 +51,13 @@ export async function listWorkspaces(): Promise<Workspace[]> {
   return (data ?? []).map((row) => mapWorkspace(row as Record<string, unknown>));
 }
 
+/** Loads a usable workspace. Archived workspaces are treated as missing. */
 export async function loadWorkspaceById(id: string): Promise<Workspace | null> {
+  const workspace = await loadAnyWorkspaceById(id);
+  return workspace && !workspace.archived_at ? workspace : null;
+}
+
+export async function loadAnyWorkspaceById(id: string): Promise<Workspace | null> {
   const { data, error } = await supabase
     .from("workspaces")
     .select(WORKSPACE_SELECT)
@@ -103,6 +117,15 @@ export async function requireWriteWorkspace(
     };
   }
   return { workspace };
+}
+
+export function isRemovableWorkspace(workspace: Workspace): boolean {
+  return workspace.type === "client" && workspace.id !== TEAM_STEADY_WORKSPACE_ID;
+}
+
+export async function activateTeamSteady(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(WORKSPACE_COOKIE, TEAM_STEADY_WORKSPACE_ID, workspaceCookieOptions());
 }
 
 export function isTeamWorkspace(workspace: Workspace): boolean {

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { YearPicker } from "@/components/ui/year-picker";
+import { currentYear } from "@/lib/central-time";
 import { workspaceFetch } from "@/lib/workspace-fetch";
 import { cn } from "@/lib/utils";
 import { formatDate, matchesPropertyAddressSearch } from "@/lib/format";
@@ -16,31 +18,46 @@ export function ClientIncomeView({ addressSearch = "" }: { addressSearch?: strin
   const [rows, setRows] = useState<ClientIncomeRow[]>([]);
   const [summary, setSummary] = useState<ClientIncomeSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [year, setYear] = useState(currentYear);
+  const [availableYears, setAvailableYears] = useState<number[]>([]);
 
   useEffect(() => {
+    let stale = false;
+    setSummary(null);
+    setError(null);
     void (async () => {
       try {
-        const res = await workspaceFetch("/api/income", { cache: "no-store" });
+        const res = await workspaceFetch(`/api/income?year=${year}`, { cache: "no-store" });
         const data = await res.json();
+        if (stale) return;
         if (!res.ok) {
           setError(data.error || "Could not load income");
           return;
         }
         setRows(data.rows ?? []);
         setSummary(data.summary ?? null);
+        setAvailableYears(data.availableYears ?? []);
       } catch {
-        setError("Could not load income");
+        if (!stale) setError("Could not load income");
       }
     })();
-  }, []);
+    return () => {
+      stale = true;
+    };
+  }, [year]);
 
   const visible = rows.filter((row) => matchesPropertyAddressSearch(row.address, addressSearch));
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-ink">Client income</h1>
-        <p className="text-sm text-ink-soft mt-1">Flat-fee billing for this workspace only.</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-ink">Client income</h1>
+          <p className="text-sm text-ink-soft mt-1">
+            Flat-fee billing for this workspace only. Deals count in the year they close.
+          </p>
+        </div>
+        <YearPicker year={year} availableYears={availableYears} onChange={setYear} />
       </div>
       {error && <p className="text-sm text-danger-ink">{error}</p>}
       {!summary && !error && <p className="text-sm text-ink-soft">Loading income…</p>}
@@ -98,7 +115,7 @@ export function ClientIncomeView({ addressSearch = "" }: { addressSearch?: strin
                             ? "Cancelled"
                             : row.closeDate
                               ? `Closing ${formatDate(row.closeDate)}`
-                              : ""}
+                              : "No closing date"}
                         </p>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-ink-soft">
@@ -137,7 +154,7 @@ export function ClientIncomeView({ addressSearch = "" }: { addressSearch?: strin
                 {visible.length === 0 && (
                   <tr className="border-t border-line">
                     <td colSpan={6} className="px-4 py-8 text-center text-ink-soft">
-                      {rows.length === 0 ? "No deals in this workspace yet." : "No deals match your search."}
+                      {rows.length === 0 ? `No deals closing in ${year}.` : "No deals match your search."}
                     </td>
                   </tr>
                 )}

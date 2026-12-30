@@ -5,6 +5,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { WORKSPACE_COLORS } from "@/lib/workspace-ids";
 import {
+  listAllWorkspaces,
   listWorkspaces,
   mapWorkspace,
   requireWriteWorkspace,
@@ -15,8 +16,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   return withActiveWorkspace(async (workspace) => {
-    const workspaces = await listWorkspaces();
-    return Response.json({ workspaces, active: workspace });
+    const all = await listAllWorkspaces();
+    return Response.json({
+      workspaces: all.filter((w) => !w.archived_at),
+      archived: all.filter((w) => w.archived_at),
+      active: workspace,
+    });
   });
 }
 

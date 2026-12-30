@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { YearPicker } from "@/components/ui/year-picker";
+import { currentYear } from "@/lib/central-time";
 import { workspaceFetch } from "@/lib/workspace-fetch";
 import {
   computeIncomeSummary,
@@ -25,8 +27,6 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ChevronUp,
   CircleDollarSign,
   Loader2,
@@ -557,6 +557,9 @@ function StatPill({ label, value }: { label: string; value: string | number }) {
 }
 
 function forecastDealHint(summary: IncomeSummary): string {
+  if (summary.paceForecastHidden) {
+    return `Based on ${summary.projectedTeamDealCount} known ${summary.projectedTeamDealCount === 1 ? "deal" : "deals"} and base pay. The pace forecast starts April 1`;
+  }
   const extra = Math.round(summary.runRateDealCount);
   if (extra <= 0) {
     return `Based on ${summary.projectedTeamDealCount} known deals and base pay`;
@@ -564,15 +567,21 @@ function forecastDealHint(summary: IncomeSummary): string {
   return `~${extra} unscheduled deals at ${summary.dealsPerMonth.toFixed(1)}/mo pace (${summary.projectedTeamDealCount} total)`;
 }
 
-function yearTotalHint(summary: IncomeSummary): string {
+function yearTotalHint(summary: IncomeSummary, pastYear: boolean): string {
   const personal =
     summary.projectedPersonalIncome > 0
       ? ` + ${formatCurrency(summary.projectedPersonalIncome)} from your deals on the books`
       : "";
-  return `Projected team income${personal}`;
+  if (summary.paceForecastHidden) return `Known team income${personal}`;
+  return `${pastYear
+                        ? "Team income"
+                        : summary.paceForecastHidden
+                          ? "Known team income"
+                          : "Projected team income"}${personal}`;
 }
 
 function TeamOverviewBar({ summary }: { summary: IncomeSummary }) {
+  const pastYear = summary.year < currentYear();
   return (
     <div className="rounded-[20px] border border-line bg-surface px-4 py-3 sm:px-5 shadow-card">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-6 sm:gap-y-2 text-sm">
@@ -585,22 +594,30 @@ function TeamOverviewBar({ summary }: { summary: IncomeSummary }) {
           <StatPill label="Pending" value={summary.teamDealsPending} />
           <span className="hidden sm:inline text-ink-mute/40">·</span>
           <StatPill label="Known" value={summary.teamDealsTotal} />
-          <span className="hidden sm:inline text-ink-mute/40">·</span>
-          <StatPill label="Forecast" value={summary.projectedTeamDealCount} />
+          {!summary.paceForecastHidden && (
+            <>
+              <span className="hidden sm:inline text-ink-mute/40">·</span>
+              <StatPill label={pastYear ? "Team total" : "Forecast"} value={summary.projectedTeamDealCount} />
+            </>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:border-l sm:border-line sm:pl-6">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-mute shrink-0">
             Team income
           </span>
-          <StatPill label="Closed YTD" value={formatCurrency(summary.teamIncomeClosed)} />
-          <span className="hidden sm:inline text-ink-mute/40">·</span>
-          <StatPill label="Projected" value={formatCurrency(summary.teamIncomeProjected)} />
+          <StatPill label={pastYear ? "Total" : "Closed YTD"} value={formatCurrency(summary.teamIncomeClosed)} />
+          {!pastYear && (
+            <>
+              <span className="hidden sm:inline text-ink-mute/40">·</span>
+              <StatPill label={summary.paceForecastHidden ? "Known" : "Projected"} value={formatCurrency(summary.teamIncomeProjected)} />
+            </>
+          )}
         </div>
       </div>
       <p className="mt-2 text-[11px] text-ink-mute leading-relaxed">
         Team income = $50 per deal side (dual-side = $100) + $5,000 base pay each month
         ($60,000/yr). Your agent commission and team referral payouts are excluded from
-        team income. Projected: {forecastDealHint(summary)}.
+        team income. {pastYear ? "Total" : summary.paceForecastHidden ? "Known" : "Projected"}: {forecastDealHint(summary)}.
       </p>
     </div>
   );
@@ -777,7 +794,7 @@ type IncomeTrackerViewProps = {
 };
 
 export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps) {
-  const [year, setYear] = useState(new Date().getFullYear());
+  const [year, setYear] = useState(currentYear);
   const [data, setData] = useState<IncomeResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -786,18 +803,23 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
   const [expandedMonths, setExpandedMonths] = useState<Set<string>>(new Set());
 
+  const loadId = useRef(0);
+
   const load = useCallback(async () => {
+    const id = ++loadId.current;
     setLoading(true);
     setError(null);
     try {
       const res = await workspaceFetch(`/api/income?year=${year}`, { cache: "no-store" });
       const json = await res.json();
+      if (id !== loadId.current) return;
       if (!res.ok) throw new Error(json.error || "Failed to load income data");
       setData(json as IncomeResponse);
     } catch (e) {
+      if (id !== loadId.current) return;
       setError(e instanceof Error ? e.message : "Failed to load income data");
     } finally {
-      setLoading(false);
+      if (id === loadId.current) setLoading(false);
     }
   }, [year]);
 
@@ -919,6 +941,7 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
   }, [data, selectedAgent, addressSearch]);
 
   const summary = data?.summary;
+  const pastYear = year < currentYear();
 
   return (
     <div className="space-y-8 min-w-0">
@@ -928,31 +951,14 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
           <p className="mt-1 text-sm text-ink-soft max-w-xl">
             Track coordinator payouts by close date. Handled transactions with a closing date
             and Team Steady agent appear here automatically (refresh to update). Cancelled deals
-            are removed. Base pay ($5,000/mo) is added from June 2026 onward.
+            are removed.{" "}
+            {year > 2026
+              ? "Base pay ($5,000/mo) is added each month."
+              : "Base pay ($5,000/mo) is added from June 2026 onward."}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 rounded-xl border border-line bg-surface px-2 py-1.5 shadow-card">
-          <button
-            type="button"
-            onClick={() => setYear((y) => y - 1)}
-            className="rounded-lg p-2 text-ink-mute hover:text-ink hover:bg-line/60 transition-colors"
-            aria-label="Previous year"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <span className="min-w-[4rem] text-center text-sm font-semibold text-ink tabular-nums">
-            {year}
-          </span>
-          <button
-            type="button"
-            onClick={() => setYear((y) => y + 1)}
-            className="rounded-lg p-2 text-ink-mute hover:text-ink hover:bg-line/60 transition-colors"
-            aria-label="Next year"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
+        <YearPicker year={year} availableYears={data?.availableYears ?? []} onChange={setYear} />
       </div>
 
       {error && (
@@ -984,9 +990,13 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
         <>
           <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
             <SummaryCard
-              label="Received YTD"
+              label={pastYear ? `Received in ${year}` : "Received YTD"}
               value={formatCurrency(summary.ytdPaid)}
-              hint="Deposits you've marked as paid through today"
+              hint={
+                pastYear
+                  ? `Deposits you've marked as paid for ${year}`
+                  : "Deposits you've marked as paid through today"
+              }
               accent="good"
             />
             <SummaryCard
@@ -996,9 +1006,15 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
               accent="warn"
             />
             <SummaryCard
-              label="Projected year total"
+              label={
+                pastYear
+                  ? `Total for ${year}`
+                  : summary.paceForecastHidden
+                    ? "Known year total"
+                    : "Projected year total"
+              }
               value={formatCurrency(summary.projectedYearTotal)}
-              hint={yearTotalHint(summary)}
+              hint={yearTotalHint(summary, pastYear)}
             />
           </div>
 
@@ -1061,11 +1077,15 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
               <div className="rounded-[20px] border border-line bg-surface p-5 shadow-card">
                 <div className="flex items-center gap-2 mb-4">
                   <TrendingUp className="h-4 w-4 text-brand" />
-                  <h3 className="text-sm font-semibold text-ink">Projection details</h3>
+                  <h3 className="text-sm font-semibold text-ink">{pastYear || summary.paceForecastHidden ? "Year details" : "Projection details"}</h3>
                 </div>
                 <dl className="space-y-3 text-sm">
                   <div className="flex justify-between gap-3">
-                    <dt className="text-ink-soft">Projected team income</dt>
+                    <dt className="text-ink-soft">{pastYear
+                        ? "Team income"
+                        : summary.paceForecastHidden
+                          ? "Known team income"
+                          : "Projected team income"}</dt>
                     <dd className="font-medium text-ink tabular-nums">
                       {formatCurrency(summary.teamIncomeProjected)}
                     </dd>
@@ -1082,6 +1102,8 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
                       {formatCurrency(summary.awaitingPaymentAmount)}
                     </dd>
                   </div>
+                  {!summary.paceForecastHidden && (
+                    <>
                   <div className="flex justify-between gap-3">
                     <dt className="text-ink-soft">Team booked (no forecast)</dt>
                     <dd className="font-medium text-ink tabular-nums">
@@ -1094,23 +1116,29 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
                       {formatCurrency(summary.projectedTeamFromRunRate)}
                     </dd>
                   </div>
+                    </>
+                  )}
                   <div className="flex justify-between gap-3">
                     <dt className="text-ink-soft">Avg payout per deal</dt>
                     <dd className="font-medium text-ink tabular-nums">
                       {formatCurrency(summary.avgPayoutPerDeal)}
                     </dd>
                   </div>
+                  {!summary.paceForecastHidden && (
+                    <>
                   <div className="flex justify-between gap-3">
                     <dt className="text-ink-soft">Deals per month</dt>
                     <dd className="font-medium text-ink tabular-nums">
                       {summary.dealsPerMonth.toFixed(1)}
                     </dd>
                   </div>
+                    </>
+                  )}
                 </dl>
                 <p className="mt-4 text-xs text-ink-mute leading-relaxed">
-                  Projected year total = projected team income (YTD pace at $50/side +
-                  $5k/mo base) plus your personal deals already on the tracker — no
-                  forecast of additional personal deals.
+                  {summary.paceForecastHidden
+                    ? "Known year total = team deals on the books ($50/side) + $5k/mo base pay, plus your personal deals already on the tracker. The pace forecast starts April 1."
+                    : "Projected year total = projected team income (YTD pace at $50/side + $5k/mo base) plus your personal deals already on the tracker — no forecast of additional personal deals."}
                 </p>
               </div>
 
@@ -1120,7 +1148,7 @@ export function IncomeTrackerView({ addressSearch = "" }: IncomeTrackerViewProps
                   <h3 className="text-sm font-semibold text-ink">Deals by agent · {year}</h3>
                 </div>
                 {summary.agentCounts.length === 0 ? (
-                  <p className="text-xs text-ink-mute">No deals yet this year.</p>
+                  <p className="text-xs text-ink-mute">{pastYear ? `No deals in ${year}.` : "No deals yet this year."}</p>
                 ) : (
                   <ul className="space-y-1">
                     {summary.agentCounts.map((a) => {

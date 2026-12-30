@@ -63,6 +63,11 @@ export function manualEntriesForYear(year: number): ManualIncomeEntry[] {
   return [];
 }
 
+/** Every manual deal row, so rows moved across years can follow their new close date. */
+export function allManualEntries(): ManualIncomeEntry[] {
+  return SEED_2026;
+}
+
 function coerceCloseDateOverrides(raw: unknown): Record<string, string> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const out: Record<string, string> = {};

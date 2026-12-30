@@ -17,6 +17,7 @@ import type { Workspace } from "@/lib/workspace-types";
 type WorkspaceContextValue = {
   workspace: Workspace | null;
   workspaces: Workspace[];
+  archivedWorkspaces: Workspace[];
   loading: boolean;
   refresh: () => Promise<void>;
   switchWorkspace: (workspaceId: string) => Promise<void>;
@@ -29,6 +30,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const onLogin = pathname === "/login";
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [archivedWorkspaces, setArchivedWorkspaces] = useState<Workspace[]>([]);
   const [failed, setFailed] = useState(false);
   // Bumped whenever the session boundary changes so stale responses are ignored.
   const generation = useRef(0);
@@ -50,6 +52,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok || !data.active) throw new Error("Workspace unavailable");
       setClientWorkspace(data.active);
       setWorkspaces(data.workspaces ?? []);
+      setArchivedWorkspaces(data.archived ?? []);
       setWorkspace(data.active);
     } catch {
       if (current !== generation.current) return;
@@ -65,6 +68,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setClientWorkspace(null);
       setWorkspace(null);
       setWorkspaces([]);
+      setArchivedWorkspaces([]);
       setFailed(false);
       return;
     }
@@ -92,8 +96,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const loading = !workspace && !failed && !onLogin;
 
   const value = useMemo(
-    () => ({ workspace, workspaces, loading, refresh, switchWorkspace }),
-    [workspace, workspaces, loading, refresh, switchWorkspace]
+    () => ({ workspace, workspaces, archivedWorkspaces, loading, refresh, switchWorkspace }),
+    [workspace, workspaces, archivedWorkspaces, loading, refresh, switchWorkspace]
   );
 
   // Never render app pages without a known workspace: they would fall back to

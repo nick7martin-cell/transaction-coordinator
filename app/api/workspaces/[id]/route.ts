@@ -1,6 +1,11 @@
 import { parseNullableFee } from "@/lib/client-fees";
 import { supabase } from "@/lib/supabase";
-import { mapWorkspace, requireWriteWorkspace } from "@/lib/workspace";
+import {
+  activateTeamSteady,
+  mapWorkspace,
+  requireWriteWorkspace,
+} from "@/lib/workspace";
+import { loadRemovalInfo, requireRemovableWorkspace } from "@/lib/workspace-removal";
 
 export async function PATCH(
   req: Request,
@@ -57,4 +62,61 @@ export async function PATCH(
   if (error) return Response.json({ error: error.message }, { status: 500 });
   if (!data) return Response.json({ error: "Workspace not found" }, { status: 404 });
   return Response.json({ workspace: mapWorkspace(data as Record<string, unknown>) });
+}
+
+/** Whether this client workspace can be deleted or only archived. */
+export async function GET(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+  const target = await requireRemovableWorkspace(req, id);
+  if ("error" in target) return target.error;
+  try {
+    return Response.json(await loadRemovalInfo(id), {
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch (err) {
+    return Response.json(
+      { error: err instanceof Error ? err.message : "Could not check this workspace" },
+      { status: 500 }
+    );
+  }
+}
+
+/** Permanently deletes an empty client workspace. */
+export async function DELETE(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+  const target = await requireRemovableWorkspace(req, id);
+  if ("error" in target) return target.error;
+  const body = (await req.json().catch(() => ({}))) as { confirm?: unknown };
+  if (body.confirm !== true) {
+    return Response.json({ error: "Confirm before deleting this workspace." }, { status: 400 });
+  }
+
+  const { data, error } = await supabase.rpc("delete_empty_client_workspace", {
+    target_id: id,
+  });
+  if (error) {
+    console.error("[workspaces] delete failed", error.message);
+    return Response.json({ error: "Could not delete this workspace." }, { status: 500 });
+  }
+  if (data === "not_empty") {
+    return Response.json(
+      { error: "This workspace has deals or billing, so it can only be archived." },
+      { status: 409 }
+    );
+  }
+  if (data === "protected") {
+    return Response.json({ error: "Team Steady can't be deleted." }, { status: 403 });
+  }
+  if (data !== "deleted") {
+    return Response.json({ error: "Workspace not found" }, { status: 404 });
+  }
+
+  await activateTeamSteady();
+  return Response.json({ success: true });
 }

@@ -63,6 +63,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { centralToday } from "@/lib/central-time";
 import { dispatchPropertyPhotoUpdated, propertyImageSrc } from "@/lib/property-image";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -70,8 +71,7 @@ import { dispatchPropertyPhotoUpdated, propertyImageSrc } from "@/lib/property-i
 function daysUntil(dateStr: string | null | undefined): number | null {
   if (!dateStr) return null;
   const date = new Date(dateStr + "T12:00:00");
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
+  const today = centralToday();
   return Math.ceil((date.getTime() - today.getTime()) / 86400000);
 }
 

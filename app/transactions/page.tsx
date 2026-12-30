@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/app-shell";
 import { TopBar } from "@/components/layout/top-bar";
@@ -22,6 +22,7 @@ import { usePropertyPhotoSync } from "@/lib/use-property-photo-sync";
 import type { TeamYearStats } from "@/lib/team-stats";
 import { coerceExtractedData, type Transaction } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { currentYear } from "@/lib/central-time";
 import { workspaceFetch } from "@/lib/workspace-fetch";
 import { useWorkspace } from "@/components/workspace/workspace-provider";
 import { LayoutGrid, List, Loader2, Plus } from "lucide-react";
@@ -67,14 +68,39 @@ export default function TransactionsPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [agentFilter, setAgentFilter] = useState("");
   const [teamStats, setTeamStats] = useState<TeamYearStats | null>(null);
+  const [statsYear, setStatsYear] = useState(currentYear);
+  const [statsYears, setStatsYears] = useState<number[]>([]);
+  const statsYearRef = useRef(statsYear);
   const { workspace } = useWorkspace();
   const isTeam = workspace?.type !== "client";
 
+  const loadStats = useCallback(
+    async (year: number) => {
+      if (!isTeam) return;
+      try {
+        const res = await workspaceFetch(`/api/transactions/stats?year=${year}`, {
+          cache: "no-store",
+        });
+        const payload = res.ok ? await res.json() : null;
+        if (statsYearRef.current !== year) return;
+        if (payload?.stats) {
+          setTeamStats(payload.stats);
+          setStatsYears(payload.availableYears ?? []);
+        } else {
+          setTeamStats(null);
+        }
+      } catch {
+        if (statsYearRef.current === year) setTeamStats(null);
+      }
+    },
+    [isTeam]
+  );
+
   const loadTransactions = useCallback(async () => {
     try {
-      const [listRes, statsRes] = await Promise.all([
+      const [listRes] = await Promise.all([
         workspaceFetch("/api/transactions"),
-        isTeam ? workspaceFetch("/api/transactions/stats") : Promise.resolve(null),
+        loadStats(statsYearRef.current),
       ]);
       const data = await listRes.json();
       if (!listRes.ok) {
@@ -83,19 +109,18 @@ export default function TransactionsPage() {
       }
       setTransactions(data.transactions);
       setError(null);
-
-      if (statsRes?.ok) {
-        const statsPayload = await statsRes.json();
-        if (statsPayload.stats) setTeamStats(statsPayload.stats);
-      } else {
-        setTeamStats(null);
-      }
     } catch {
       setError("Could not load transactions");
     } finally {
       setLoading(false);
     }
-  }, [isTeam]);
+  }, [loadStats]);
+
+  function changeStatsYear(year: number) {
+    statsYearRef.current = year;
+    setStatsYear(year);
+    void loadStats(year);
+  }
 
   useEffect(() => {
     loadTransactions();
@@ -205,7 +230,12 @@ export default function TransactionsPage() {
         </div>
 
         {isTeam && teamStats && (
-          <TeamYearStatsPanel stats={teamStats} />
+          <TeamYearStatsPanel
+            stats={teamStats}
+            year={statsYear}
+            availableYears={statsYears}
+            onYearChange={changeStatsYear}
+          />
         )}
 
         {showUpload && (

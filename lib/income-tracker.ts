@@ -1,3 +1,4 @@
+import { centralToday, FIRST_TRACKED_YEAR, yearOfIsoDate, yearRange } from "@/lib/central-time";
 import { findAgent, findAgentIdByName, NICK_TC_FEE } from "@/lib/agents";
 import {
   buildManualIncomeRow,
@@ -15,7 +16,7 @@ import { incomeRowWithCloseDate } from "@/lib/income-close-date";
 import { matchesPropertyAddressSearch } from "@/lib/format";
 import type { CommissionResult, SideBreakdown } from "@/lib/commission";
 import { hasSavedCommission, resolveCommissionAutofill } from "@/lib/commission-autofill";
-import { resolveStatus } from "@/lib/transaction-lifecycle";
+import { resolveDisplayStatus, resolveStatus } from "@/lib/transaction-lifecycle";
 import {
   coerceExtractedData,
   type ExtractedData,
@@ -93,6 +94,8 @@ export interface IncomeSummary {
   teamIncomeFromKnown: number;
   /** Expected team deal count by year-end (known + forecast). */
   projectedTeamDealCount: number;
+  /** True before April 1, when projections use known deals and base pay only. */
+  paceForecastHidden: boolean;
 }
 
 function monthKeyFromDate(isoDate: string): string {
@@ -107,7 +110,7 @@ function basePayFirstMonth(year: number): number {
 function basePayMonthKeysForYear(year: number, now: Date): string[] {
   const first = basePayFirstMonth(year);
   const currentYear = now.getFullYear();
-  if (year > currentYear) return [];
+  if (year > currentYear || year < FIRST_TRACKED_YEAR) return [];
   const last = year < currentYear ? 12 : 12;
   const keys: string[] = [];
   for (let m = first; m <= last; m++) {
@@ -299,7 +302,10 @@ function transactionIncomeIdentity(input: TransactionIncomeInput): string | null
   return incomeIdentityKey(street, agentLabel);
 }
 
-function classifyTransactionsForManualFilter(inputs: TransactionIncomeInput[]): {
+function classifyTransactionsForManualFilter(
+  inputs: TransactionIncomeInput[],
+  year: number
+): {
   handledIdentities: Set<string>;
   cancelledIdentities: Set<string>;
 } {
@@ -310,13 +316,17 @@ function classifyTransactionsForManualFilter(inputs: TransactionIncomeInput[]): 
     const identity = transactionIncomeIdentity(input);
     if (!identity) continue;
 
+    const closeDate = coerceExtractedData(input.transaction.extracted_data).closingDate;
+    // A deal closing in a later year at the same address is a new deal.
+    const closeYear = yearOfIsoDate(closeDate);
+    if (closeYear != null && closeYear > year) continue;
+
     if (resolveStatus(input.transaction) === "cancelled") {
       cancelledIdentities.add(identity);
       continue;
     }
 
     if (!isTeamSteadyTransaction(input)) continue;
-    const closeDate = coerceExtractedData(input.transaction.extracted_data).closingDate;
     if (closeDate) handledIdentities.add(identity);
   }
 
@@ -346,11 +356,14 @@ export function buildTransactionIncomeRow(
   const isNickDeal = isNickAgent || isNickReferral;
   const amount = incomeTrackerPayout(grossAmount, isNickAgent);
 
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
+  const today = centralToday();
   const closing = new Date(closeDate + "T12:00:00");
+  // From 2027 on, match the Transactions list: an automatic close left over
+  // after the closing date moved into the future does not count as closed.
+  const effective =
+    closeDate >= String(FIRST_TRACKED_YEAR + 1) ? resolveDisplayStatus(transaction) : persisted;
   const status: IncomeRow["status"] =
-    persisted === "closed" || closing.getTime() < today.getTime()
+    effective === "closed" || closing.getTime() < today.getTime()
       ? "closed"
       : "active";
 
@@ -386,12 +399,13 @@ export function buildBasePayRow(monthKey: string, paidKeys: Set<string>): Income
   };
 }
 
-export function buildIncomeRows(
+/** Deal rows that started in `year`, after deduping and close-date edits. */
+function buildDealRowsFromYear(
   inputs: TransactionIncomeInput[],
   paidKeys: Set<string>,
   year: number,
-  manualEntries: ManualIncomeEntry[] = [],
-  closeDateOverrides: Record<string, string> = {}
+  manualEntries: ManualIncomeEntry[],
+  closeDateOverrides: Record<string, string>
 ): IncomeRow[] {
   const dealRows = inputs
     .map((input) => buildTransactionIncomeRow(input, paidKeys))
@@ -403,7 +417,7 @@ export function buildIncomeRows(
     );
 
   const { handledIdentities, cancelledIdentities } =
-    classifyTransactionsForManualFilter(inputs);
+    classifyTransactionsForManualFilter(inputs, year);
   const { kept: manualForYear } = filterManualEntries(
     manualEntries
       .filter((e) => e.year === year)
@@ -418,22 +432,74 @@ export function buildIncomeRows(
   );
   const manualRows = manualForYear.map((e) => buildManualIncomeRow(e, paidKeys));
 
-  const now = new Date();
-  const baseRows = basePayMonthKeysForYear(year, now).map((mk) =>
-    buildBasePayRow(mk, paidKeys)
-  );
-
-  const merged = dedupeDealRows([...dealRows, ...manualRows]).map((row) => {
+  return dedupeDealRows([...dealRows, ...manualRows]).map((row) => {
     if (row.isBasePay) return row;
     let next = row;
     const dateOverride = closeDateOverrides[row.id];
     if (dateOverride) next = incomeRowWithCloseDate(next, dateOverride);
-    const amountOverride = incomeAmountOverride(next.address);
+    const amountOverride = incomeAmountOverride(next.address, year);
     if (amountOverride != null) next = { ...next, amount: amountOverride };
     return next;
   });
 
-  const yearDealRows = merged.filter((row) => row.closeDate.startsWith(String(year)));
+}
+
+/** Years a deal can be viewed in, newest first. 2026 is always included. */
+export function availableIncomeYears(
+  inputs: TransactionIncomeInput[],
+  closeDateOverrides: Record<string, string> = {}
+): number[] {
+  const years: (number | null)[] = [FIRST_TRACKED_YEAR];
+  for (const input of inputs) {
+    if (resolveStatus(input.transaction) === "cancelled") continue;
+    years.push(yearOfIsoDate(coerceExtractedData(input.transaction.extracted_data).closingDate));
+  }
+  for (const date of Object.values(closeDateOverrides)) years.push(yearOfIsoDate(date));
+  return yearRange(years);
+}
+
+/** Rows for `year`. Each deal lands in the year of its final close date. */
+export function buildIncomeRows(
+  inputs: TransactionIncomeInput[],
+  paidKeys: Set<string>,
+  year: number,
+  manualEntries: ManualIncomeEntry[] = [],
+  closeDateOverrides: Record<string, string> = {}
+): IncomeRow[] {
+  const build = (sourceYear: number) =>
+    buildDealRowsFromYear(inputs, paidKeys, sourceYear, manualEntries, closeDateOverrides);
+  const inYear = (row: IncomeRow) => row.closeDate.startsWith(String(year));
+
+  const yearDealRows = build(year).filter(inYear);
+
+  const movedFrom = new Set<number>();
+  const noteMove = (id: string, sourceYear: number | null) => {
+    if (sourceYear != null && sourceYear !== year && closeDateOverrides[id]?.startsWith(String(year))) {
+      movedFrom.add(sourceYear);
+    }
+  };
+  for (const entry of manualEntries) noteMove(entry.id, entry.year);
+  for (const input of inputs) {
+    const id = input.transaction.id;
+    if (closeDateOverrides[id]) {
+      noteMove(id, yearOfIsoDate(coerceExtractedData(input.transaction.extracted_data).closingDate));
+    }
+  }
+  if (movedFrom.size > 0) {
+    const taken = new Set(yearDealRows.map((r) => incomeIdentityKey(r.address, r.agentLabel)));
+    for (const sourceYear of movedFrom) {
+      for (const row of build(sourceYear).filter(inYear)) {
+        const identity = incomeIdentityKey(row.address, row.agentLabel);
+        if (taken.has(identity)) continue;
+        taken.add(identity);
+        yearDealRows.push(row);
+      }
+    }
+  }
+
+  const baseRows = basePayMonthKeysForYear(year, centralToday()).map((mk) =>
+    buildBasePayRow(mk, paidKeys)
+  );
 
   return [...baseRows, ...yearDealRows].sort((a, b) => {
     if (a.isBasePay !== b.isBasePay) return a.isBasePay ? -1 : 1;
@@ -448,8 +514,7 @@ export function computeIncomeSummary(
   rows: IncomeRow[],
   year: number
 ): IncomeSummary {
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
+  const today = centralToday();
   const currentMonth = today.getMonth() + 1;
 
   const yearRows = rows.filter((r) => r.monthKey.startsWith(String(year)));
@@ -508,6 +573,7 @@ export function computeIncomeSummary(
   );
   const dealsPerMonth = monthsElapsed > 0 ? closedCredits / monthsElapsed : 0;
 
+  const paceForecastHidden = isPaceForecastHidden(year, today);
   const forecast = computeYearEndForecast(
     year,
     today,
@@ -574,6 +640,7 @@ export function computeIncomeSummary(
     teamIncomeProjected: forecast.projectedTeamIncome,
     teamIncomeFromKnown: forecast.projectedTeamFromKnown,
     projectedTeamDealCount: forecast.projectedTeamDealCount,
+    paceForecastHidden,
   };
 }
 
@@ -592,13 +659,13 @@ function teamDealCredits(rows: IncomeRow[]): number {
 }
 
 /** Base pay in the team-income model — $5,000 every month of the year. */
-export function teamBasePayAnnual(): number {
-  return BASE_PAY_AMOUNT * 12;
+export function teamBasePayAnnual(year: number): number {
+  return year < FIRST_TRACKED_YEAR ? 0 : BASE_PAY_AMOUNT * 12;
 }
 
 export function teamBasePayYtd(year: number, today: Date): number {
   const currentYear = today.getFullYear();
-  if (year < currentYear) return teamBasePayAnnual();
+  if (year < currentYear) return teamBasePayAnnual(year);
   if (year > currentYear) return 0;
   return BASE_PAY_AMOUNT * (today.getMonth() + 1);
 }
@@ -630,6 +697,17 @@ function existingPersonalDealIncome(rows: IncomeRow[]): number {
     .reduce((s, r) => s + r.amount, 0);
 }
 
+/** First month (1–12) in which the YTD pace forecast is shown. */
+export const PACE_FORECAST_FIRST_MONTH = 4;
+
+/** Early-year pace is too noisy to project, so it stays hidden until April 1. */
+export function isPaceForecastHidden(year: number, today: Date = centralToday()): boolean {
+  if (year <= FIRST_TRACKED_YEAR) return false;
+  const currentYear = today.getFullYear();
+  if (year !== currentYear) return year > currentYear;
+  return today.getMonth() + 1 < PACE_FORECAST_FIRST_MONTH;
+}
+
 /**
  * Year-end forecast: team income at YTD pace ($50/side + $5k/mo base), plus your
  * personal deals already on the tracker (no forecast of future personal deals).
@@ -650,7 +728,7 @@ export function computeYearEndForecast(
   const knownDeals = [...closedDeals, ...pendingDeals];
   const personalIncome = existingPersonalDealIncome(knownDeals);
 
-  const teamBasePay = teamBasePayAnnual();
+  const teamBasePay = teamBasePayAnnual(year);
   const closedTeamFees = teamFeesFromRows(closedDeals);
   const pipelineTeamFees = teamFeesFromRows(pendingDeals);
 
@@ -661,7 +739,7 @@ export function computeYearEndForecast(
   const pendingTeamCredits = teamDealCredits(pendingDeals);
   const teamKnownCount = closedTeamCredits + pendingTeamCredits;
 
-  if (year < currentYear) {
+  if (year < currentYear || isPaceForecastHidden(year, today)) {
     const knownCount = closedCredits + pendingCredits;
     return {
       projectedYearTotal: projectedFromKnown,
@@ -766,15 +844,23 @@ export function groupRowsByMonth(rows: IncomeRow[]): Map<string, IncomeRow[]> {
   return map;
 }
 
-/** Default which month sections start expanded: current calendar month + the next month only. */
+/**
+ * Default which month sections start expanded: current calendar month + the next month only.
+ * Past years open their last month and future years open their first.
+ */
 export function defaultExpandedMonthKeys(
   monthKeys: string[],
-  now: Date = new Date()
+  now: Date = centralToday()
 ): Set<string> {
   if (monthKeys.length === 0) return new Set();
 
   const todayYear = now.getFullYear();
   const todayMonth = now.getMonth() + 1;
+
+  const sorted = [...monthKeys].sort();
+  const shownYear = parseInt(sorted[0].slice(0, 4), 10);
+  if (shownYear < todayYear) return new Set([sorted[sorted.length - 1]]);
+  if (shownYear > todayYear) return new Set([sorted[0]]);
 
   const currentKey = `${todayYear}-${String(todayMonth).padStart(2, "0")}`;
   const nextMonthDate = new Date(todayYear, todayMonth, 1);

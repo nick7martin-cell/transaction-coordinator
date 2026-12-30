@@ -1,3 +1,4 @@
+import { centralToday } from "@/lib/central-time";
 import type { IncomeRow } from "@/lib/income-tracker";
 import { NICK_AGENT_ID } from "@/lib/income-tracker";
 
@@ -85,8 +86,7 @@ export function buildManualIncomeRow(
   paidKeys: Set<string>
 ): IncomeRow {
   const close = new Date(entry.closeDate + "T12:00:00");
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
+  const today = centralToday();
 
   return {
     id: entry.id,

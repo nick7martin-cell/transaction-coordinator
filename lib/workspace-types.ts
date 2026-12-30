@@ -12,6 +12,14 @@ export type Workspace = {
   contract_to_close_fee: number | null;
   dual_side_fee: number | null;
   uses_remax_worksheet: boolean;
+  archived_at: string | null;
+};
+
+export type WorkspaceRemovalInfo = {
+  dealCount: number;
+  contactCount: number;
+  hasGmail: boolean;
+  canDelete: boolean;
 };
 
 export type ClientDealSide = "buyer" | "seller" | "dual";

@@ -1,9 +1,11 @@
+import { parseYearParam } from "@/lib/central-time";
 import {
+  availableIncomeYears,
   buildIncomeRows,
 } from "@/lib/income-tracker";
 import {
   loadIncomeTrackerState,
-  manualEntriesForYear,
+  allManualEntries,
 } from "@/lib/income-store";
 import { loadTransactionIncomeInputs } from "@/lib/load-transaction-income-inputs";
 import { computeTeamYearStats } from "@/lib/team-stats";
@@ -12,13 +14,16 @@ import { withActiveWorkspace } from "@/lib/workspace";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   return withActiveWorkspace(async (workspace) => {
     if (workspace.type !== "team") {
       return Response.json({ error: "Not found" }, { status: 404 });
     }
 
-    const year = new Date().getFullYear();
+    const year = parseYearParam(new URL(req.url).searchParams.get("year"));
+    if (year == null) {
+      return Response.json({ error: "Invalid year" }, { status: 400 });
+    }
 
     try {
       const [inputs, trackerState] = await Promise.all([
@@ -30,12 +35,15 @@ export async function GET() {
         inputs,
         trackerState.keys,
         year,
-        manualEntriesForYear(year),
+        allManualEntries(),
         trackerState.closeDateOverrides
       );
 
       return Response.json(
-        { stats: computeTeamYearStats(rows, year, inputs) },
+        {
+          stats: computeTeamYearStats(rows, year, inputs),
+          availableYears: availableIncomeYears(inputs, trackerState.closeDateOverrides),
+        },
         { headers: { "Cache-Control": "no-store" } }
       );
     } catch (err) {

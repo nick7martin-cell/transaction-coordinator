@@ -1,3 +1,5 @@
+import { centralToday } from "@/lib/central-time";
+
 export function formatCurrency(value: number | null | undefined): string {
   if (value == null) return "—";
   return new Intl.NumberFormat("en-US", {
@@ -33,8 +35,7 @@ export function daysUntilClosing(
 ): number | null {
   if (!closingDate) return null;
   const closing = new Date(closingDate + "T12:00:00");
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
+  const today = centralToday();
   const diff = closing.getTime() - today.getTime();
   return Math.ceil(diff / (1000 * 60 * 60 * 24));
 }

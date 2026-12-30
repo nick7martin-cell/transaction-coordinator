@@ -1,3 +1,4 @@
+import { currentYear, FIRST_TRACKED_YEAR, yearOfIsoDate, yearOfTimestamp, yearRange } from "@/lib/central-time";
 import { billedAmount, feeNeeded, listingDocsAmount, mapClientDealFees } from "@/lib/client-fees";
 import type { ClientDealSide } from "@/lib/workspace-types";
 import { supabase } from "@/lib/supabase";
@@ -34,7 +35,9 @@ export type ClientIncomeSummary = {
   unbilledCount: number;
 };
 
-export async function loadClientIncome(workspaceId: string): Promise<{
+export async function loadClientIncome(workspaceId: string, year: number): Promise<{
+  year: number;
+  availableYears: number[];
   rows: ClientIncomeRow[];
   summary: ClientIncomeSummary;
 }> {
@@ -60,14 +63,27 @@ export async function loadClientIncome(workspaceId: string): Promise<{
     (metaRows ?? []).map((row) => [row.transaction_id as string, row])
   );
 
-  const rows: ClientIncomeRow[] = (extractions ?? []).map((row) => {
+  const years: number[] = [FIRST_TRACKED_YEAR];
+  const rows: ClientIncomeRow[] = [];
+
+  for (const row of extractions ?? []) {
     const transaction = row as Transaction;
     const extracted = coerceExtractedData(transaction.extracted_data);
     const status = resolveStatus(transaction);
     const fees = mapClientDealFees(
       metaById.get(transaction.id) as Record<string, unknown> | undefined
     );
-    return {
+    // Deals count in the year they close. Without a closing date, fall back to
+    // the billing date and then the date the deal was added.
+    const dealYear =
+      yearOfIsoDate(extracted.closingDate) ??
+      yearOfTimestamp(fees.billed_at ?? fees.paid_at) ??
+      yearOfTimestamp(transaction.created_at) ??
+      currentYear();
+    years.push(dealYear);
+    if (dealYear !== year) continue;
+
+    rows.push({
       id: transaction.id,
       address: extracted.propertyAddress,
       status,
@@ -82,8 +98,8 @@ export async function loadClientIncome(workspaceId: string): Promise<{
       paidAmount: fees.paid_amount,
       feeNeeded: feeNeeded(fees),
       cancelled: status === "cancelled",
-    };
-  });
+    });
+  }
 
   const summary: ClientIncomeSummary = {
     billedTotal: 0,
@@ -121,5 +137,5 @@ export async function loadClientIncome(workspaceId: string): Promise<{
     if (row.paidAmount != null) summary.collectedTotal += row.paidAmount;
   }
 
-  return { rows, summary };
+  return { year, availableYears: yearRange(years), rows, summary };
 }

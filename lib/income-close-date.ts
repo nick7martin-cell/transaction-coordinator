@@ -1,3 +1,4 @@
+import { centralToday } from "@/lib/central-time";
 import { buildTransactionUpdate } from "@/lib/transaction-db";
 import type { IncomeRow } from "@/lib/income-tracker";
 import { supabase } from "@/lib/supabase";
@@ -16,8 +17,7 @@ export function isHandledIncomeRowId(id: string): boolean {
 }
 
 export function incomeRowWithCloseDate(row: IncomeRow, closeDate: string): IncomeRow {
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
+  const today = centralToday();
   const closing = new Date(closeDate + "T12:00:00");
   const status: IncomeRow["status"] =
     row.status === "cancelled"

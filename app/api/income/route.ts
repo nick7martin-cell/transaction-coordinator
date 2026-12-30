@@ -1,8 +1,10 @@
 import {
+  availableIncomeYears,
   buildIncomeRows,
   computeIncomeSummary,
 } from "@/lib/income-tracker";
 import {
+  allManualEntries,
   ensure2026PaidKeysSeeded,
   loadIncomeTrackerState,
   loadPaidKeys,
@@ -16,9 +18,7 @@ import {
   updateHandledTransactionCloseDate,
 } from "@/lib/income-close-date";
 import { loadTransactionIncomeInputs } from "@/lib/load-transaction-income-inputs";
-import {
-  coerceExtractedData,
-} from "@/lib/types";
+import { parseYearParam } from "@/lib/central-time";
 import { loadClientIncome } from "@/lib/client-income";
 import { TEAM_STEADY_WORKSPACE_ID } from "@/lib/workspace-ids";
 import { requireWriteWorkspace, withActiveWorkspace } from "@/lib/workspace";
@@ -27,9 +27,16 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   return withActiveWorkspace(async (workspace) => {
+  const { searchParams } = new URL(req.url);
+  const year = parseYearParam(searchParams.get("year"));
+
+  if (year == null) {
+    return Response.json({ error: "Invalid year" }, { status: 400 });
+  }
+
   if (workspace.type === "client") {
     try {
-      const income = await loadClientIncome(workspace.id);
+      const income = await loadClientIncome(workspace.id, year);
       return Response.json(income, { headers: { "Cache-Control": "no-store" } });
     } catch (err) {
       return Response.json(
@@ -37,14 +44,6 @@ export async function GET(req: Request) {
         { status: 500 }
       );
     }
-  }
-
-  const { searchParams } = new URL(req.url);
-  const yearParam = searchParams.get("year");
-  const year = yearParam ? parseInt(yearParam, 10) : new Date().getFullYear();
-
-  if (!Number.isFinite(year)) {
-    return Response.json({ error: "Invalid year" }, { status: 400 });
   }
 
   try {
@@ -62,23 +61,19 @@ export async function GET(req: Request) {
       inputs,
       trackerState.keys,
       year,
-      manualEntries,
+      allManualEntries(),
       trackerState.closeDateOverrides
     );
     const summary = computeIncomeSummary(rows, year);
 
-    const availableYears = new Set<number>([new Date().getFullYear(), 2026]);
-    for (const input of inputs) {
-      const close = coerceExtractedData(input.transaction.extracted_data).closingDate;
-      if (close) availableYears.add(parseInt(close.slice(0, 4), 10));
-    }
+    const availableYears = availableIncomeYears(inputs, trackerState.closeDateOverrides);
 
     return Response.json(
       {
         year,
         rows,
         summary,
-        availableYears: [...availableYears].sort((a, b) => b - a),
+        availableYears,
         manualEntryCount: manualEntries.length,
         paidKeysWritable: trackerState.writable,
         warning: trackerState.writable

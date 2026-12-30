@@ -1,3 +1,4 @@
+import { centralToday, FIRST_TRACKED_YEAR } from "@/lib/central-time";
 import { AGENTS, findAgentIdByName } from "@/lib/agents";
 import salePriceRows from "@/lib/data/income-2026-sale-prices.json";
 import { normalizeIncomeAddress } from "@/lib/income-import";
@@ -15,15 +16,20 @@ export type TeamAgentStat = {
   agentName: string;
   displayName: string;
   count: number;
+  /** Pending deals, kept out of `count` from 2027 on. */
+  pendingCount: number;
 };
 
 export type TeamYearStats = {
   year: number;
+  /** True from 2027 on: totals cover closed deals and pending deals are shown separately. */
+  closedOnly: boolean;
   transactionCount: number;
   closedCount: number;
   pendingCount: number;
   volume: number;
   volumeDealCount: number;
+  pendingVolume: number;
   agents: TeamAgentStat[];
 };
 
@@ -75,8 +81,9 @@ for (const row of salePriceRows as SalePriceRow[]) {
 }
 
 /**
- * Current-year team production stats for the transactions page.
- * Deal counts match the income tracker (cancelled excluded, dual-side = 2).
+ * Team production stats for one year for the transactions page.
+ * Deals match the income tracker (cancelled excluded, dual-side = 2).
+ * 2026 keeps its original totals, which combined closed and pending deals.
  * Volume is sale price, counted once per income deal — never commission or payouts.
  */
 export function computeTeamYearStats(
@@ -107,7 +114,9 @@ export function computeTeamYearStats(
     handledByAddress.set(key, list);
   }
 
+  const closedOnly = year > FIRST_TRACKED_YEAR;
   const agentMap = new Map<string, TeamAgentStat>();
+  let pendingVolume = 0;
   let transactionCount = 0;
   let closedCount = 0;
   let pendingCount = 0;
@@ -115,31 +124,29 @@ export function computeTeamYearStats(
   let volumeDealCount = 0;
   const volumeSeen = new Set<string>();
 
-  const today = new Date();
-  today.setHours(12, 0, 0, 0);
+  const today = centralToday();
 
   for (const row of dealRows) {
     const credit = agentDealCredit(row.agentLabel);
-    transactionCount += credit;
-
     const close = new Date(row.closeDate + "T12:00:00");
     const closed = row.status === "closed" || close.getTime() <= today.getTime();
+    const separate = closedOnly && !closed;
+    if (!separate) transactionCount += credit;
     if (closed) closedCount += credit;
     else pendingCount += credit;
 
     const labelName = agentNameFromLabel(row.agentLabel);
     const displayName = displayNameForAgent(labelName);
-    const existing = agentMap.get(displayName);
-    if (existing) {
-      existing.count += credit;
-    } else {
-      agentMap.set(displayName, {
-        agentId: displayName.toLowerCase(),
-        agentName: labelName,
-        displayName,
-        count: credit,
-      });
-    }
+    const agent = agentMap.get(displayName) ?? {
+      agentId: displayName.toLowerCase(),
+      agentName: labelName,
+      displayName,
+      count: 0,
+      pendingCount: 0,
+    };
+    if (separate) agent.pendingCount += credit;
+    else agent.count += credit;
+    agentMap.set(displayName, agent);
 
     const volumeKey = row.id;
     if (volumeSeen.has(volumeKey)) continue;
@@ -151,7 +158,8 @@ export function computeTeamYearStats(
     if (price == null) {
       price = SALE_PRICE_BY_DEAL.get(salePriceKey(row.closeDate, row.address)) ?? null;
     }
-    if (price == null) {
+    // The saved sale prices belong to 2026 deals (including sheet rows moved later).
+    if (price == null && (year === FIRST_TRACKED_YEAR || !row.transactionId)) {
       const addressPrices = SALE_PRICES_BY_ADDRESS.get(
         normalizeIncomeAddress(row.address)
       );
@@ -171,17 +179,25 @@ export function computeTeamYearStats(
     if (price == null) continue;
 
     volumeSeen.add(volumeKey);
+    if (separate) {
+      pendingVolume += price;
+      continue;
+    }
     volume += price;
     volumeDealCount += 1;
   }
 
   return {
     year,
+    closedOnly,
     transactionCount,
     closedCount,
     pendingCount,
     volume,
     volumeDealCount,
-    agents: [...agentMap.values()].sort((a, b) => b.count - a.count),
+    pendingVolume,
+    agents: [...agentMap.values()].sort(
+      (a, b) => b.count - a.count || b.pendingCount - a.pendingCount
+    ),
   };
 }
